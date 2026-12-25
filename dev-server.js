@@ -13,7 +13,7 @@ const types = {
 http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]);
   let file = path.normalize(path.join(root, url === '/' ? 'index.html' : url));
-  if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
+  if (!file.startsWith(root) || /[\\/]\.|~/.test(file.slice(root.length))) { res.writeHead(403); return res.end(); } // never serve .git and other dot-folders
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
     res.writeHead(200, { 'Content-Type': types[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });

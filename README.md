@@ -1,48 +1,46 @@
 # InstantMap
 
-Drop a battle map → the grid lines up automatically → share a link → everyone plays in the browser.
-Peer-to-peer (no server, no accounts). See `PLAN.md` for the full spec.
+Drop in a battle map, the grid lines up automatically, share a link, and everyone plays in their browser.
 
-## Run locally
+## [⬇ Download InstantMap for Windows](https://github.com/Xenowhiff/InstantMap/releases/latest/download/InstantMap.zip)
 
-```
-node dev-server.js
-```
+Only the GM needs to download it. Players just open the link the GM sends them, on a computer, tablet or phone.
 
-Open http://localhost:3000 (you are the GM). Test as a player by opening the invite link in a **private/incognito window**:
-two normal tabs in the same browser share the remembered player identity.
+## How to start a game (GM, Windows 10 or 11)
 
-## Play with friends
+1. **Download** the zip with the link above.
+2. **Unzip it**: right-click the file, choose **Extract All**, and open the new `InstantMap` folder. It won't work from inside the zip.
+3. **Double-click `Start InstantMap`.** If Windows says it protected your PC, click **More info**, then **Run anyway**.
+   The first start also downloads Cloudflare's free tunnel program (about 60 MB), which makes the link your players use. You don't need an account.
+4. **Drop a battle map** into the browser page that opens, check the grid, and click **Looks good**.
+5. **Paste the invite link** to your players. It is copied for you, and can take about 30 seconds to start working.
 
-Friends can't open `localhost`, so host the folder as static files, e.g. **GitHub Pages**:
-create a repo → push this folder → Settings → Pages → Deploy from branch `main` / root.
-Share `https://<you>.github.io/<repo>/#r=<room>` (the app copies the right link for you).
+Keep the black InstantMap window and your browser tab open while you play. Closing either one ends the game for everyone.
 
-The GM's browser tab *is* the game server: keep it open. If it reloads, the game resumes from autosave
-and players reconnect automatically.
+The invite link changes every time you start InstantMap, so send players the new one each session.
+To carry on where you left off, click **Resume last encounter**.
+
+`HOW TO USE.txt` in the folder has these steps again, plus troubleshooting.
+
+## Getting a new version
+
+Download the zip again from the same link and use the new folder instead of the old one.
+Your last encounter is stored in your browser, not in the folder. For a backup you can keep, use menu > Game > **Save to file**.
+What changed in each version is on the [Releases page](https://github.com/Xenowhiff/InstantMap/releases).
+(On that page, pick `InstantMap.zip`, not "Source code".)
 
 ## Controls
 
 | | |
 |---|---|
-| Pan | drag empty map (touch: drag / two fingers) |
-| Zoom | mouse wheel / pinch |
-| Move token | drag it (Move tool) |
-| Token menu | right-click / long-press a token |
-| Duplicate | Alt-drag a token, or the token menu |
+| Pan | drag empty map (touch: drag or two fingers) |
+| Zoom | mouse wheel or pinch |
+| Move token | drag it with the Move tool |
+| Token menu (HP, status, size, hide) | right-click or long-press a token |
+| Duplicate | Alt-drag a token, or use the token menu |
 | Undo | Ctrl+Z or the toolbar button |
-| Delete | select a token/area, press Delete |
+| Delete | select a token or area, press Delete |
 
-## Grid self-test
+## For developers
 
-`http://localhost:3000/?selftest` renders synthetic maps with known grids (faint, dashed, neon, thick,
-covered by art, JPEG-compressed, gridless) and reports how many the detector aligns exactly.
-
-## Code map
-
-- `js/grid/detect.js` grid detection (printed lines, filename, gridless guesses), runs in a worker
-- `js/grid/alignUI.js` the "Line up the grid" screen
-- `js/state.js` game state, operations, permissions, undo
-- `js/net.js` PeerJS host/player sync (hidden tokens never leave the GM)
-- `js/view.js` canvas rendering · `js/tools.js` input & tools · `js/ui.js` screens, toolbar, drawer, menus
-- `js/persist.js` save/load (PNG preview with the save JSON in an `iTXt` chunk, or plain JSON) + autosave · `js/main.js` boot & wiring
+See [DEVELOPMENT.md](DEVELOPMENT.md) for the current state, plans, code map and how to run it locally.

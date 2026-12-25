@@ -106,7 +106,7 @@ try {
       else {
         if ($path -eq '/') { $path = '/index.html' }
         $file = [IO.Path]::GetFullPath((Join-Path $Root $path.TrimStart('/')))
-        if (-not $file.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase) -or $file.StartsWith($launcherDir, [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        if (-not $file.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase) -or $file.StartsWith($launcherDir, [StringComparison]::OrdinalIgnoreCase) -or $file.Substring($Root.Length) -match '(^|\\)\.' -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { # never serve .git and other dot-folders
           $res.StatusCode = 404; $bytes = [Text.Encoding]::UTF8.GetBytes('Not found')
         } else {
           $bytes = [IO.File]::ReadAllBytes($file)
