@@ -1,0 +1,43 @@
+INSTANTMAP - QUICK START FOR THE GM (Windows 10/11)
+===================================================
+
+1. Unzip this folder anywhere (Desktop is fine). Don't run it from inside the zip.
+
+2. Double-click "Start InstantMap".
+   - If Windows shows "Windows protected your PC": click "More info" -> "Run anyway".
+   - The FIRST time, it downloads Cloudflare's free tunnel program (cloudflared.exe,
+     about 60 MB, from Cloudflare's official GitHub). This happens once. No account needed.
+   - If Windows Firewall asks about cloudflared, you can click Allow (or Cancel, it still works).
+
+3. Your browser opens InstantMap. Drop a battle map image in and check the grid,
+   then click "Looks good".
+
+4. The invite link is copied for you. Paste it to your players (Discord etc.).
+   They just open it in their browser. You can copy it again any time from
+   the menu (top right) -> Players -> "Copy invite link".
+   The link can take up to ~30 seconds to start working after launch.
+
+5. KEEP THE BLACK "InstantMap" WINDOW OPEN while you play. Closing it ends the game
+   for everyone.
+
+NEXT SESSION
+- Run "Start InstantMap" again and click "Resume last encounter".
+- The Cloudflare address changes every time you start, so send players the new
+  invite link each session.
+- Use menu -> Game -> "Save to file" to keep a backup of an encounter. It saves a
+  PNG picture of the map; the whole encounter (tokens, drawings, areas, grid) is
+  stored inside it. Drop that PNG onto InstantMap to restore it.
+
+TROUBLESHOOTING
+- Players stuck on "Waiting for the GM": make sure the black window and your
+  InstantMap browser tab are both open, and that they used the newest link.
+- "Could not create the Cloudflare link": check your internet, close the window,
+  and run "Start InstantMap" again.
+- A very few strict networks (some work/school Wi-Fi) block direct browser-to-browser
+  connections. Home internet and phone hotspots are normally fine.
+
+CONTROLS
+- Drag empty map = pan, mouse wheel = zoom, drag a token = move it
+- Right-click a token = HP, status, size, hide, give a player control, delete
+- Alt-drag a token = duplicate it, Ctrl+Z = undo
+- Bottom toolbar: Move, Draw, Area of effect, Ping (hold = laser), Erase

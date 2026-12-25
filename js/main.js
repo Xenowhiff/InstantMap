@@ -1,0 +1,168 @@
+// Boot: decide GM vs player, wire modules together.
+import { store, newState } from './state.js';
+import { view } from './view.js';
+import { initInput, onEph, setTool } from './tools.js';
+import { net, hostGame, joinGame } from './net.js';
+import * as ui from './ui.js';
+import { openAlign } from './grid/alignUI.js';
+import { detectGrid } from './grid/run.js';
+import { prepareImage, toast, uid, lsGet, lsSet, lsDel, pickFile, timeAgo, h } from './util.js';
+import { idbGet, saveFile, readSaveFile, startAutosave, isSaveFile } from './persist.js';
+
+const params = new URLSearchParams(location.search);
+const room = new URLSearchParams(location.hash.slice(1)).get('r');
+
+function boot() {
+  if (params.has('selftest')) {
+    import('./selftest.js').then((m) => m.run(+params.get('n') || 60, +params.get('g') || 20));
+    return;
+  }
+  view.init(document.getElementById('board'));
+  initInput(view.cv);
+  net.onEph = onEph;
+  net.onStatus = (st) => ui.setStatus(st);
+  store.on((kind, d) => {
+    view.dirty = true;
+    if ((kind === 'reset' || kind === 'setMap') && view.mode === 'game') view.setMap(store.s?.map?.image || null, true);
+    ui.onStateChange(kind, d);
+  });
+  if (typeof Peer === 'undefined') {
+    ui.showMessage('Could not load the networking library', 'Check your internet connection and reload the page.');
+  } else if (room) startPlayer(room.toLowerCase());
+  else startGM();
+}
+
+// ================= GM =================
+const randomRoom = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+let hosting = false;
+
+const gmHooks = {
+  importMap: () => pickFile('image/*', (f) => importMap(f)),
+  realign,
+  save: () => saveFile(store.s, view.snapshot()),
+  load: () => pickFile('.png,.json,image/png,application/json', loadSave),
+  loadFile: loadSave,
+};
+
+async function startGM() {
+  store.isGM = true; store.me = 'gm';
+  store.set(newState(randomRoom()));
+  // When started with "Start InstantMap", invite links use the public Cloudflare address.
+  try {
+    const t = await (await fetch('tunnel.json', { cache: 'no-store' })).json();
+    if (t?.url) ui.setInviteBase(t.url);
+  } catch { /* plain static hosting: use this page's address */ }
+  const saved = await idbGet('autosave');
+  showStart(saved);
+}
+
+function showStart(saved) {
+  ui.showStart({
+    onFile: (f) => importMap(f),
+    onLoadSave: loadSave,
+    resume: saved?.state?.map ? { when: timeAgo(saved.at), go: () => { for (const p of Object.values(saved.state.players)) p.online = false; store.set(saved.state); enterGame(); } } : null,
+  });
+}
+
+function enterGame() {
+  view.mode = 'game';
+  view.setMap(store.s.map.image, true);
+  ui.showGame(gmHooks);
+  setTool('move');
+  if (!hosting) {
+    hosting = true;
+    hostGame(store.s.roomId);
+    startAutosave();
+    ui.copyInvite(true);
+  }
+}
+
+async function importMap(file) {
+  if (await isSaveFile(file)) return loadSave(file);
+  ui.busy('Loading map…');
+  try {
+    const im = await prepareImage(file);
+    ui.busy('Finding the grid…');
+    const name = file.name.replace(/\.[^.]+$/, '');
+    const result = await detectGrid(im.img, file.name);
+    console.info('[grid]', result);
+    ui.busy(null);
+    const inGame = !!store.s.map;
+    openAlign({
+      url: im.url, name, imgW: im.w, imgH: im.h, result,
+      scale0: store.s.map?.scale,
+      detect: () => detectGrid(im.img, file.name),
+      onDone: (grid, scale) => {
+        store.act('setMap', { map: { image: im.url, name, imgW: im.w, imgH: im.h, grid, scale } });
+        enterGame();
+      },
+      onCancel: () => { if (inGame) { view.setMap(store.s.map.image, true); } },
+    });
+  } catch (e) {
+    ui.busy(null);
+    console.error(e);
+    toast('Could not read that image');
+  }
+}
+
+function realign() {
+  const m = store.s.map;
+  let img = null;
+  openAlign({
+    url: m.image, name: m.name, imgW: m.imgW, imgH: m.imgH, grid0: m.grid, scale0: m.scale,
+    detect: async () => { img ||= await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.src = m.image; }); return detectGrid(img, m.name); },
+    onDone: (grid, scale) => { store.act('setGrid', { grid, scale }); view.fit(); },
+    onCancel: () => view.fit(),
+  });
+}
+
+async function loadSave(file) {
+  try {
+    const s = await readSaveFile(file);
+    if (hosting) {
+      s.roomId = store.s.roomId; // keep players connected
+      for (const [id, p] of Object.entries(store.s.players)) if (p.online && s.players[id]) s.players[id].online = true;
+      store.set(s);
+      net.syncAll();
+      view.setMap(s.map?.image, true);
+      toast('Encounter loaded');
+    } else {
+      store.set(s);
+      if (s.map) enterGame(); else toast('That save has no map');
+    }
+  } catch (e) {
+    console.error(e);
+    toast('That file is not an InstantMap save');
+  }
+}
+
+// ================= Player =================
+function startPlayer(roomId) {
+  store.isGM = false;
+  const key = `im:p:${roomId}`;
+  const saveIdentity = (patch) => { const cur = lsGet(key); if (cur) lsSet(key, { ...cur, ...patch }); lsSet('im:me', { ...(lsGet('im:me') || {}), ...patch, playerId: undefined }); };
+  const playerHooks = {
+    saveIdentity,
+    leave: () => { lsDel(key); net.peer?.destroy(); ui.showMessage('You left the game', 'Open the invite link again to rejoin.'); },
+  };
+  let inGame = false;
+  net.onWelcome = () => {
+    if (!inGame) { inGame = true; ui.showGame(playerHooks); setTool('move'); }
+    view.setMap(store.s.map?.image || null, true);
+    ui.setStatus(net.status);
+  };
+  net.onKicked = () => { lsDel(key); net.peer?.destroy(); ui.showMessage('The GM removed you from the game', null); };
+
+  const go = (ident) => {
+    lsSet(key, ident);
+    lsSet('im:me', { name: ident.name, color: ident.color, image: ident.image });
+    store.me = ident.playerId;
+    ui.showMessage('Connecting to the game…', 'Waiting for the GM. Their browser tab needs to be open.', h('div', { class: 'spinner' }));
+    joinGame(roomId, () => ({ ...(lsGet(key) || ident) }));
+  };
+  const me = lsGet(key);
+  if (me?.playerId) go(me);
+  else ui.showJoin({ defaults: lsGet('im:me') || {}, onJoin: ({ name, color, image }) => go({ playerId: uid() + uid(), name, color, image }) });
+}
+
+boot();

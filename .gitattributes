@@ -1,0 +1,6 @@
+# LF everywhere except batch files, which need CRLF to run on Windows.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.webp binary

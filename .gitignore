@@ -1,0 +1,27 @@
+# Cloudflare's tunnel program, downloaded by the launcher on first run
+launcher/bin/
+
+# Built downloads (published on the GitHub Releases page instead)
+/InstantMap.zip
+dist/
+
+# Secrets and local settings
+.env
+.env.*
+*.pem
+*.key
+cert.json
+credentials.json
+.cloudflared/
+.claude/settings.local.json
+
+# Saved encounters
+instantmap-*.png
+instantmap-*.json
+
+# System and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.obsidian/
