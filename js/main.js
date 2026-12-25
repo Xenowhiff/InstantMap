@@ -28,13 +28,21 @@ function boot() {
   });
   if (typeof Peer === 'undefined') {
     ui.showMessage('Could not load the networking library', 'Check your internet connection and reload the page.');
-  } else if (room) startPlayer(room.toLowerCase());
+  } else if (room && room.toLowerCase() !== lsGet(HOST_ROOM)) startPlayer(room.toLowerCase());
   else startGM();
 }
 
 // ================= GM =================
 const randomRoom = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 let hosting = false;
+
+/** This host's permanent room id, so their invite link never changes. Created once per browser. */
+const HOST_ROOM = 'im:host-room';
+function hostRoom(fallback) {
+  let id = lsGet(HOST_ROOM);
+  if (!id) lsSet(HOST_ROOM, id = fallback || randomRoom());
+  return id;
+}
 
 const gmHooks = {
   importMap: () => pickFile('image/*', (f) => importMap(f)),
@@ -46,13 +54,9 @@ const gmHooks = {
 
 async function startGM() {
   store.isGM = true; store.me = 'gm';
-  store.set(newState(randomRoom()));
-  // When started with "Start InstantMap", invite links use the public Cloudflare address.
-  try {
-    const t = await (await fetch('tunnel.json', { cache: 'no-store' })).json();
-    if (t?.url) ui.setInviteBase(t.url);
-  } catch { /* plain static hosting: use this page's address */ }
+  if (room) history.replaceState(null, '', location.pathname + location.search); // opened their own invite link
   const saved = await idbGet('autosave');
+  store.set(newState(hostRoom(saved?.state?.roomId))); // first run after 0.1: keep the room players already know
   showStart(saved);
 }
 
@@ -60,7 +64,7 @@ function showStart(saved) {
   ui.showStart({
     onFile: (f) => importMap(f),
     onLoadSave: loadSave,
-    resume: saved?.state?.map ? { when: timeAgo(saved.at), go: () => { for (const p of Object.values(saved.state.players)) p.online = false; store.set(saved.state); enterGame(); } } : null,
+    resume: saved?.state?.map ? { when: timeAgo(saved.at), go: () => { for (const p of Object.values(saved.state.players)) p.online = false; saved.state.roomId = store.s.roomId; store.set(saved.state); enterGame(); } } : null,
   });
 }
 
@@ -119,8 +123,8 @@ function realign() {
 async function loadSave(file) {
   try {
     const s = await readSaveFile(file);
+    s.roomId = store.s.roomId; // the link belongs to this host, not to the save file
     if (hosting) {
-      s.roomId = store.s.roomId; // keep players connected
       for (const [id, p] of Object.entries(store.s.players)) if (p.online && s.players[id]) s.players[id].online = true;
       store.set(s);
       net.syncAll();

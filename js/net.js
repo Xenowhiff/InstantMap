@@ -55,6 +55,12 @@ function broadcast(op, d, by) {
   }
 }
 
+/** PeerJS can miss a lost connection (host tab closed, laptop asleep), so close it when the browser gives up on it. */
+function closeWhenLost(conn) {
+  const pc = conn.peerConnection;
+  pc?.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'failed') conn.close(); });
+}
+
 // ---------------- GM ----------------
 export function hostGame(roomId) {
   net.role = 'gm';
@@ -65,6 +71,7 @@ export function hostGame(roomId) {
     net.peer = peer;
     peer.on('open', () => { tries = 0; setStatus('live'); });
     peer.on('connection', (conn) => {
+      conn.on('open', () => closeWhenLost(conn));
       conn.on('data', (msg) => gmReceive(conn, msg));
       conn.on('close', () => gmClosed(conn));
       conn.on('error', () => gmClosed(conn));
@@ -154,7 +161,7 @@ export function joinGame(roomId, hello) {
     net.host?.close();
     const conn = peer.connect(PREFIX + roomId, { reliable: true });
     net.host = conn;
-    conn.on('open', () => conn.send({ t: 'hello', ...hello() }));
+    conn.on('open', () => { closeWhenLost(conn); conn.send({ t: 'hello', ...hello() }); });
     conn.on('data', (msg) => {
       switch (msg.t) {
         case 'welcome':

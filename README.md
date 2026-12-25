@@ -2,32 +2,31 @@
 
 Drop in a battle map, the grid lines up automatically, share a link, and everyone plays in their browser.
 
-## [⬇ Download InstantMap for Windows](https://github.com/Xenowhiff/InstantMap/releases/latest/download/InstantMap.zip)
+## [▶ Open InstantMap](https://xenowhiff.github.io/InstantMap/)
 
-Only the GM needs to download it. Players just open the link the GM sends them, on a computer, tablet or phone.
+Nothing to install and no account needed, for the GM or the players. It works on a computer, tablet or phone.
 
-## How to start a game (GM, Windows 10 or 11)
+## How to start a game (GM)
 
-1. **Download** the zip with the link above.
-2. **Unzip it**: right-click the file, choose **Extract All**, and open the new `InstantMap` folder. It won't work from inside the zip.
-3. **Double-click `Start InstantMap`.** If Windows says it protected your PC, click **More info**, then **Run anyway**.
-   The first start also downloads Cloudflare's free tunnel program (about 60 MB), which makes the link your players use. You don't need an account.
-4. **Drop a battle map** into the browser page that opens, check the grid, and click **Looks good**.
-5. **Paste the invite link** to your players. It is copied for you, and can take about 30 seconds to start working.
+1. **Open [InstantMap](https://xenowhiff.github.io/InstantMap/)** and bookmark it.
+2. **Drop a battle map** onto the page, check the grid, and click **Looks good**.
+3. **Paste the invite link** to your players. It is copied for you, and you can copy it again from menu > Players.
 
-Keep the black InstantMap window and your browser tab open while you play. Closing either one ends the game for everyone.
+**Your invite link is permanent.** Send it once and your players can use the same link every session.
+If they open it before you start, they wait and join by themselves when your game is up.
 
-The invite link changes every time you start InstantMap, so send players the new one each session.
-To carry on where you left off, click **Resume last encounter**.
+Keep your InstantMap browser tab open while you play. The game runs in it, so closing it ends the game for everyone.
+To carry on where you left off, open InstantMap again and click **Resume last encounter**.
 
-`HOW TO USE.txt` in the folder has these steps again, plus troubleshooting.
+Your link and your last encounter are stored in your browser. Use the same browser each time: clearing its site data, or switching browser or computer, gives you a new link.
+For a backup of an encounter, use menu > Game > **Save to file**.
 
-## Getting a new version
+## Run it from your own computer (optional)
 
-Download the zip again from the same link and use the new folder instead of the old one.
-Your last encounter is stored in your browser, not in the folder. For a backup you can keep, use menu > Game > **Save to file**.
+You don't need this to play. If you would rather host from a copy on your Windows 10 or 11 PC,
+[download InstantMap.zip](https://github.com/Xenowhiff/InstantMap/releases/latest/download/InstantMap.zip), extract it, and double-click `Start InstantMap`.
+`HOW TO USE.txt` in the folder has the steps. Hosting this way still needs the internet, and has its own permanent link.
 What changed in each version is on the [Releases page](https://github.com/Xenowhiff/InstantMap/releases).
-(On that page, pick `InstantMap.zip`, not "Source code".)
 
 ## Controls
 

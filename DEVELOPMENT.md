@@ -3,6 +3,7 @@
 Where the app stands, what is planned, and how we work on it. Update this file with every meaningful change.
 
 **Current version:** 0.1 (25 December 2026)
+**Website:** https://xenowhiff.github.io/InstantMap/ (what GMs and players use)
 **Repo:** https://github.com/Xenowhiff/InstantMap (public)
 **Original design spec:** [PLAN.md](PLAN.md). Where that spec and this file disagree, this file is right.
 
@@ -15,26 +16,38 @@ Where the app stands, what is planned, and how we work on it. Update this file w
 - **Tools:** move with a distance label, draw, areas of effect (circle, cone, line, square), ping and laser, erase, undo
 - **Multiplayer:** players join by link in a browser, reconnect automatically, GM can kick
 - **Saving:** autosave in the GM's browser, save files as PNG pictures with the encounter stored inside (older JSON saves still load)
-- **Launcher:** `Start InstantMap.bat` serves the app and creates a Cloudflare link, with nothing to install
+- **Launcher:** `Start InstantMap.bat` serves the app from your own PC
+
+### Changed since 0.1
+
+- **Website:** the app runs from GitHub Pages, so GMs and players only open a page. The Cloudflare tunnel is gone.
+- **One permanent invite link per host**, stored in the host's browser (`im:host-room`). New maps, resumed games and loaded save files all keep it. The first run after 0.1 takes over the room of the last autosave.
+- A host who opens their own invite link gets the GM screen.
+- Players whose connection drops without warning now reconnect by themselves, after about 20 seconds.
+- The downloaded copy is optional. Its invite links send players to the website.
 
 Grid self-test on 25 December 2026: 58 of 60 synthetic gridded maps aligned (97%), no false grids on 20 gridless ones. The spec's goal is 95%.
 
 ### Known limits
 
-- The invite link changes every session, takes up to about 30 seconds to work, and relies on Cloudflare's free quick tunnels.
-- The GM's launcher window and browser tab must both stay open.
+- The permanent link lives in the host's browser. Another browser or computer, or clearing site data, gives a new link. There is no way yet to move or replace a link.
+- The GM's browser tab must stay open, and the launcher window too when running a downloaded copy.
+- A player with an older cached page can meet a GM on a newer one for about 10 minutes after a push, so don't push just before or during a game.
 - Players connect directly to the GM's browser. There is no relay (TURN) server, so some strict work or school networks can't connect.
 - The app needs two outside services at play time: `unpkg.com` (the PeerJS library) and PeerJS's public server (introduces players to the GM).
 - The launcher is Windows only.
-- Autosave belongs to the browser and port. If port 3000 is busy, the launcher uses the next free one and the earlier autosave won't be offered. Save files are not affected.
+- The link and autosave belong to the browser and address. The website and a downloaded copy each have their own, and so does each launcher port (it uses the next free one if 3000 is busy). Save files are not affected.
 
 ## Planned
 
 ### Next
 
-- [ ] **Easier hosting.** Replace the Cloudflare tunnel with something cleaner, so players can connect and play with as little fuss as possible. Options are being discussed; nothing is decided.
+Nothing scheduled.
 
 ### Ideas, not scheduled
+
+- Move a host's link to another browser, or replace it
+- Relay (TURN) server, if someone's network blocks direct connections
 
 Left out of the first version in PLAN.md:
 
@@ -52,16 +65,16 @@ Left out of the first version in PLAN.md:
 |---|---|
 | 2026-12-25 | Own public GitHub repo, separate from other projects. 0.1 is the app as it was that day. |
 | 2026-12-25 | People download `InstantMap.zip` from GitHub Releases. The zip holds only what a GM needs. |
+| 2026-12-25 | Hosting: GitHub Pages from `main`, with one permanent link per host. The Cloudflare tunnel is dropped. |
 | 2026-12-25 | Work happens in the folder on Jake's PC. Jake pushes with `push.bat`. |
 
 ## How we work
 
 1. Make changes in the project folder.
-2. Try them: `node dev-server.js`, then open http://localhost:3000. You are the GM. Open the invite link in a private window to test as a player, because two normal tabs share one player identity.
-   `Start InstantMap.bat` tests the real thing, tunnel included.
+2. Try them: `node dev-server.js`, then open http://localhost:3000. You are the GM. To test as a player on your unpushed code, open `http://localhost:3000/#r=<room>` in a private window, using the room at the end of your invite link. The copied invite link itself opens the live website.
 3. After touching grid detection, open http://localhost:3000/?selftest.
 4. Update this file, and `HOW TO USE.txt` and `README.md` if users will notice the change.
-5. Double-click `push.bat`. It commits, pushes, then offers to publish a new version.
+5. Double-click `push.bat`. It commits, pushes, then offers to publish a new version. Pushing to `main` updates the website for everyone within a few minutes.
 
 ### Publishing a version
 
@@ -71,7 +84,7 @@ It needs the GitHub command line tool (`gh`), signed in. If a new top-level file
 
 ### Keep out of the repo
 
-The repo is public. Never commit passwords, tokens, tunnel credentials or private save files. `.gitignore` covers the usual ones. The launcher and dev server refuse to serve folders starting with a dot, so `.git` isn't exposed through the invite link.
+The repo is public. Never commit passwords, tokens, tunnel credentials or private save files. `.gitignore` covers the usual ones. The launcher and dev server refuse to serve folders starting with a dot.
 
 ## Code map
 
@@ -88,6 +101,6 @@ Plain JavaScript modules and a canvas. No build step and no packages to install.
 | `js/persist.js` | Save files and autosave |
 | `js/grid/` | Grid detection (runs in a worker) and the alignment screen |
 | `js/selftest.js` | Grid detection self-test |
-| `launcher/start.ps1` | Local web server, Cloudflare tunnel, opens the browser |
+| `launcher/start.ps1` | Local web server, opens the browser |
 | `dev-server.js` | Small server for development |
 | `push.bat` | Push to GitHub and publish versions |

@@ -15,10 +15,10 @@ const ui = () => $('#ui');
 let hooks = {};
 let hud = null; // live references while in game
 
-let inviteBase = null; // public address from the launcher's Cloudflare tunnel, if any
-export function setInviteBase(url) { inviteBase = url; }
+const SITE = 'https://xenowhiff.github.io/InstantMap/'; // where players join when the GM runs a local copy
 export function inviteLink() {
-  return `${inviteBase || location.origin + location.pathname}#r=${store.s.roomId}`;
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+  return `${local ? SITE : location.origin + location.pathname}#r=${store.s.roomId}`;
 }
 export async function copyInvite(quiet) {
   const link = inviteLink();
@@ -299,6 +299,7 @@ function playersTab() {
   return [
     h('button', { class: 'btn primary wide', onclick: () => copyInvite() }, svg(UI.link, 18), 'Copy invite link'),
     h('p', { class: 'hint mono small' }, inviteLink()),
+    h('p', { class: 'hint' }, 'This is your permanent link. It stays the same every session in this browser.'),
     ps.length ? h('div', { class: 'plist' }, ps.map(([id, p]) => h('div', { class: 'prow' },
       h('span', { class: `dot ${p.online ? 'ok' : ''}` }), h('span', { class: 'kdot', style: { background: p.color } }), h('span', { class: 'grow' }, p.name),
       h('button', { class: 'btn small ghost', title: 'Find their token', onclick: () => { const t = store.s.tokens[p.tokenId]; if (t) { const c = tokenCenterOf(t); view.lookAt(c.x, c.y, Math.max(view.cam.z, 0.6)); } } }, 'Find'),

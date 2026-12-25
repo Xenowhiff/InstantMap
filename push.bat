@@ -2,6 +2,7 @@
 setlocal
 rem Sends your work to GitHub: commits any changes (you type a message), then pushes.
 rem Afterwards it can publish a new version for people to download.
+rem Pushing also updates the website that everyone plays on: https://xenowhiff.github.io/InstantMap/
 rem Files listed in .gitignore are never sent. This repo is PUBLIC: anyone can read what you push.
 title InstantMap - push to GitHub
 cd /d "%~dp0"
@@ -34,11 +35,12 @@ echo Pushing %BRANCH% to GitHub...
 git push -u origin %BRANCH% || goto :fail
 echo.
 echo Done. %BRANCH% is on GitHub.
+if "%BRANCH%"=="main" echo The website updates in a few minutes: https://xenowhiff.github.io/InstantMap/
 
 rem ---------- optional: publish a version people can download ----------
 echo.
 for /f "delims=" %%t in ('git describe --tags --abbrev^=0 2^>nul') do echo Latest version: %%t
-echo Your friends still get that version until you publish a new one.
+echo The optional download stays on that version until you publish a new one.
 set "VER="
 set /p "VER=New version number to publish, like 0.2 (Enter to skip): "
 if not defined VER goto :done
