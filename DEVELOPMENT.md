@@ -25,6 +25,10 @@ Where the app stands, what is planned, and how we work on it. Update this file w
 - A host who opens their own invite link gets the GM screen.
 - Players whose connection drops without warning now reconnect by themselves, after about 20 seconds.
 - The downloaded copy is optional. Its invite links send players to the website.
+- **Update button:** the GM's menu > Game > Update to latest version. It saves, fetches the new version, reloads, and goes straight back into the game. Connected players reload too, so the whole table runs the same version.
+  - On the website, "latest" is whatever was last pushed. The button re-downloads every file past the browser's cache.
+  - In a downloaded copy, "latest" is the newest release. The launcher downloads `InstantMap.zip` and replaces its own files. It refuses in a folder with `.git`, so it can't overwrite work here. Launcher changes apply the next time it starts.
+  - The version number comes from the release tag: `git archive` writes it into `js/version.js` (see `.gitattributes`), so nothing needs editing by hand. Copies from 0.2 or earlier don't have the button and need one more manual download.
 - **Targeting lines:** with the Target tool, drag from one unit to another (or click one, then the other). An arrow in the first unit's color shows the distance, everyone sees it, and it follows both units as they move.
   - Each unit has one target at a time. Targeting again replaces it. Remove a line with Erase, the token menu, or menu > Game > Clear targets.
   - Distance is counted in squares from the nearest edges of the two units, and a diagonal counts as one square, the same as moving. Neighbours are 1 square apart.
@@ -68,7 +72,7 @@ Grid self-test on 25 December 2026: 58 of 60 synthetic gridded maps aligned (97%
 - Big units need only a gap their middle fits through.
 - Props don't block movement or sight. Draw a wall over one if it should.
 - The GM's browser tab must stay open, and the launcher window too when running a downloaded copy.
-- A player with an older cached page can meet a GM on a newer one for about 10 minutes after a push, so don't push just before or during a game.
+- A player with an older cached page can meet a GM on a newer one for about 10 minutes after a push, so don't push just before or during a game. The GM's update button gets everyone onto the same version.
 - Players connect directly to the GM's browser. There is no relay (TURN) server, so some strict work or school networks can't connect.
 - The app needs two outside services at play time: `unpkg.com` (the PeerJS library) and PeerJS's public server (introduces players to the GM).
 - The launcher is Windows only.
@@ -141,9 +145,10 @@ Plain JavaScript modules and a canvas. No build step and no packages to install.
 | `js/walls/ui.js`, `js/walls/draw.js` | Walls tool, Map tab section, Find walls panel; drawing walls and the dark areas |
 | `js/walls/detect.js` | Wall detection (runs in a worker). `js/walls/selftest.js` tests it. |
 | `js/walls/uvtt.js` | Reads Universal VTT files |
+| `js/update.js`, `js/version.js` | The GM's update button, and the version number of a downloaded copy |
 | `js/persist.js` | Save files, autosave and the stored prop library |
 | `js/grid/` | Grid detection (runs in a worker) and the alignment screen |
 | `js/selftest.js` | Grid detection self-test |
-| `launcher/start.ps1` | Local web server, opens the browser |
+| `launcher/start.ps1` | Local web server, opens the browser, installs updates |
 | `dev-server.js` | Small server for development |
 | `push.bat` | Push to GitHub and publish versions |

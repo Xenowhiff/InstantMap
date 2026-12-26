@@ -137,7 +137,8 @@ export async function loadAutosave() {
   return saved;
 }
 
-async function autosave() {
+/** Store the game in this browser. Throws if the browser refuses. */
+export async function saveNow() {
   const live = store.live;
   if (!live?.map) return;
   const others = store.scenes.filter((s) => s !== live), changed = others.filter((s) => store.unsaved.has(s)), keep = new Set(others.map((s) => SCENE + s.sceneId));
@@ -159,7 +160,7 @@ let started = false, warned = false;
 export function startAutosave() {
   if (started) return;
   started = true;
-  store.on(debounce(() => autosave().catch((e) => {
+  store.on(debounce(() => saveNow().catch((e) => {
     console.warn('autosave failed', e);
     if (!warned) toast('Your browser could not autosave this game. Use menu > Game > Save to file.', 8000);
     warned = true;

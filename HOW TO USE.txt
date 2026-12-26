@@ -30,6 +30,10 @@ NEXT SESSION
   PNG picture of the map; the whole encounter (tokens, drawings, areas, grid) is
   stored inside it. Drop that PNG onto InstantMap to restore it.
 
+GETTING A NEW VERSION
+- In the game: menu (top right) -> Game -> "Update to latest version". It downloads the new
+  version into this folder, then returns to your game.
+
 TROUBLESHOOTING
 - Players stuck on "Waiting for the GM": make sure the black window and your
   InstantMap browser tab are both open, and that they used your current link.

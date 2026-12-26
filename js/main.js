@@ -11,6 +11,7 @@ import { isVtt, readVtt, VTT_ACCEPT } from './walls/uvtt.js';
 import { prepareImage, toast, uid, lsGet, lsSet, lsDel, pickFile, timeAgo, h } from './util.js';
 import { loadAutosave, saveFile, readSaveFile, startAutosave, isSaveFile } from './persist.js';
 import { addScene, addSaved } from './scenes.js';
+import { updateApp, refreshPage, justUpdated } from './update.js';
 
 const params = new URLSearchParams(location.search);
 const room = new URLSearchParams(location.hash.slice(1)).get('r');
@@ -57,6 +58,11 @@ const gmHooks = {
   save: () => saveFile(view.snapshot()),
   load: () => pickFile('.png,.json,image/png,application/json', loadSave),
   loadFile: loadSave,
+  update: async () => {
+    ui.busy('Updating…');
+    try { const msg = await updateApp(); if (msg) { ui.busy(null); toast(msg); } }
+    catch (e) { ui.busy(null); console.error(e); toast(`Could not update: ${e.message}`, 6000); }
+  },
 };
 
 async function startGM() {
@@ -69,7 +75,8 @@ async function startGM() {
 
 function showStart(saved) {
   const n = saved?.state?.map ? saved.state.scenes?.length || 1 : 0;
-  const resume = () => { for (const p of Object.values(saved.state.players)) p.online = false; saved.state.roomId = store.s.roomId; store.set(saved.state); enterGame(); };
+  const resume = (updated) => { for (const p of Object.values(saved.state.players)) p.online = false; saved.state.roomId = store.s.roomId; store.set(saved.state); enterGame(updated); };
+  if (justUpdated() && saved?.state?.map) { resume(true); toast('InstantMap is up to date'); return; }
   /** A new game takes the place of the last one. Ask first when that would throw away prepared scenes. */
   const start = (go) => async (f) => {
     const how = n < 2 ? 'new' : await ui.choose('Keep your last game?', `Your last game has ${n} scenes. You can add this to it, or start a new game without them.`,
@@ -80,11 +87,11 @@ function showStart(saved) {
   ui.showStart({
     onFile: start((f) => importMap(f)),
     onLoadSave: start((f, how) => loadSave(f, how)),
-    resume: n ? { when: `${n > 1 ? `${n} scenes · ` : ''}${timeAgo(saved.at)}`, go: resume } : null,
+    resume: n ? { when: `${n > 1 ? `${n} scenes · ` : ''}${timeAgo(saved.at)}`, go: () => resume() } : null,
   });
 }
 
-function enterGame() {
+function enterGame(updated) {
   view.mode = 'game';
   view.setMap(store.s.map.image, true);
   ui.showGame(gmHooks);
@@ -93,7 +100,7 @@ function enterGame() {
     hosting = true;
     hostGame(store.s.roomId);
     startAutosave();
-    ui.copyInvite(true);
+    if (!updated) ui.copyInvite(true); // players already have the link
   }
 }
 
@@ -192,6 +199,7 @@ function startPlayer(roomId) {
     ui.setStatus(net.status);
   };
   net.onScene = () => toast('The GM moved you to a new map');
+  net.onUpdate = refreshPage;
   net.onKicked = () => { lsDel(key); net.peer?.destroy(); ui.showMessage('The GM removed you from the game', null); };
 
   const go = (ident) => {
