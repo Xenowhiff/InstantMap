@@ -1,5 +1,5 @@
 // Canvas renderer + camera. World coordinates are map-image pixels.
-import { store, tokenCenter, cellSize } from './state.js';
+import { store, tokenCenter, cellSize, cellDistance } from './state.js';
 import { iconPath, STATUS_EMOJI } from './icons.js';
 import { hexA } from './util.js';
 
@@ -41,6 +41,25 @@ export function pointInShape(sh, w) {
 
 export function tokenRadius(g, t) { return (t.size * Math.min(g.cellW, g.cellH)) / 2 * 0.9; }
 
+/** Prop corners in world coordinates, clockwise from its own top left. */
+export function propCorners(p) {
+  const c = Math.cos(p.angle), s = Math.sin(p.angle);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
+    const dx = (i * p.w) / 2, dy = (j * p.h) / 2;
+    return { x: p.x + dx * c - dy * s, y: p.y + dx * s + dy * c };
+  });
+}
+export function pointInProp(p, w) {
+  const c = Math.cos(p.angle), s = Math.sin(p.angle), dx = w.x - p.x, dy = w.y - p.y;
+  return Math.abs(dx * c + dy * s) <= p.w / 2 && Math.abs(-dx * s + dy * c) <= p.h / 2;
+}
+/** Where the turn handle of a selected prop sits, `gap` world pixels above its top edge. */
+export function propTurnHandle(p, gap) {
+  const r = p.h / 2 + gap;
+  return { x: p.x + Math.sin(p.angle) * r, y: p.y - Math.cos(p.angle) * r };
+}
+export const TURN_GAP = 26; // screen pixels
+
 export const view = {
   cv: null, ctx: null, dpr: 1, W: 0, H: 0,
   cam: { x: 0, y: 0, z: 1 },
@@ -49,8 +68,8 @@ export const view = {
   mode: 'game', // 'game' | 'align'
   alignGrid: null,
   insetRight: 0, insetBottom: 0, // space covered by the align panel
-  eph: { pings: [], lasers: new Map(), ghosts: new Map(), live: new Map() },
-  local: { drag: null, stroke: null, aoe: null, shapeMove: null, box: null, selected: null },
+  eph: { pings: [], lasers: new Map(), ghosts: new Map(), live: new Map(), props: new Map() },
+  local: { drag: null, stroke: null, aoe: null, shapeMove: null, prop: null, box: null, selected: null, aim: null },
 
   init(cv) {
     this.cv = cv;
@@ -108,7 +127,7 @@ export const view = {
   grid() { return this.mode === 'align' ? this.alignGrid : store.s?.map?.grid; },
   animating() {
     const e = this.eph;
-    return e.pings.length || e.lasers.size || e.ghosts.size || e.live.size;
+    return e.pings.length || e.lasers.size || e.ghosts.size || e.live.size || e.props.size;
   },
 
   /** Render the whole map with drawings and tokens (no selection/live effects) to a new canvas. */
@@ -121,8 +140,8 @@ export const view = {
     const keep = { ctx: this.ctx, cam: this.cam, dpr: this.dpr, W: this.W, H: this.H, eph: this.eph, local: this.local };
     Object.assign(this, {
       ctx: cv.getContext('2d'), cam: { x: 0, y: 0, z }, dpr: 1, W: cv.width, H: cv.height,
-      eph: { pings: [], lasers: new Map(), ghosts: new Map(), live: new Map() },
-      local: { drag: null, stroke: null, aoe: null, shapeMove: null, box: null, selected: null },
+      eph: { pings: [], lasers: new Map(), ghosts: new Map(), live: new Map(), props: new Map() },
+      local: { drag: null, stroke: null, aoe: null, shapeMove: null, prop: null, box: null, selected: null, aim: null },
     });
     try { this.draw(); } finally { Object.assign(this, keep); this.dirty = true; }
     return cv;
@@ -141,6 +160,7 @@ export const view = {
       c.imageSmoothingQuality = z < 1 ? 'high' : 'medium';
       c.drawImage(this.mapImg, 0, 0);
     }
+    if (this.mode === 'game' && store.s?.map) this.drawProps(c, performance.now()); // under the grid lines
     const g = this.grid();
     if (g && (this.mode === 'align' || g.visible)) this.drawGrid(c, g, mw, mh);
     if (this.mode === 'align') { this.drawBox(c); return; }
@@ -163,6 +183,9 @@ export const view = {
     }
     if (this.local.aoe) this.drawShape(c, this.local.aoe, g, true);
 
+    const lines = this.targetLines(now);
+    for (const l of lines) this.drawTargetLine(c, l);
+
     const toks = Object.values(s.tokens).sort((a, b) => (a.kind === 'pc') - (b.kind === 'pc'));
     const drag = this.local.drag;
     for (const t of toks) {
@@ -173,8 +196,94 @@ export const view = {
       this.drawToken(c, t, p.x, p.y, g, sel?.kind === 'token' && sel.id === t.id);
     }
     if (drag && s.tokens[drag.id]) this.drawDrag(c, s.tokens[drag.id], drag, g);
+    if (sel?.kind === 'prop' && s.props[sel.id]) this.drawPropHandles(c, this.propNow(s.props[sel.id]), g);
+
+    for (const l of lines) if (l.text) this.label(c, l.text, l.x0 + (l.x1 - l.x0) * 0.62, l.y0 + (l.y1 - l.y0) * 0.62, 'middle', l.color);
 
     this.drawPings(c, now);
+  },
+
+  /** A prop as it looks right now, including a move or resize in progress here or at the GM's. */
+  propNow(p) {
+    if (this.local.prop?.id === p.id) return { ...p, ...this.local.prop };
+    const e = this.eph.props.get(p.id);
+    return e ? { ...p, ...e.at } : p;
+  },
+
+  drawProps(c, now) {
+    const s = store.s, z = this.cam.z;
+    for (const [id, e] of this.eph.props) if (now - e.t > 2000) this.eph.props.delete(id);
+    for (const p0 of Object.values(s.props).sort((a, b) => a.z - b.z)) {
+      const p = this.propNow(p0), src = s.assets[p.asset]?.image, im = src && cachedImage(src);
+      c.save();
+      c.translate(p.x, p.y); c.rotate(p.angle);
+      if (p.hidden) c.globalAlpha = 0.42;
+      if (im) c.drawImage(im, -p.w / 2, -p.h / 2, p.w, p.h);
+      if (p.hidden) { // only the GM ever has hidden props
+        c.globalAlpha = 1; c.setLineDash([5 / z, 5 / z]); c.lineWidth = 1.5 / z; c.strokeStyle = '#ff2bd6';
+        c.strokeRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      }
+      c.restore();
+    }
+  },
+
+  drawPropHandles(c, p, g) {
+    const z = this.cam.z, k = propCorners(p), t = propTurnHandle(p, TURN_GAP / z);
+    c.beginPath();
+    k.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath();
+    c.moveTo((k[0].x + k[1].x) / 2, (k[0].y + k[1].y) / 2); c.lineTo(t.x, t.y);
+    c.lineWidth = 3.5 / z; c.strokeStyle = 'rgba(0,0,0,.5)'; c.stroke();
+    c.lineWidth = 1.5 / z; c.strokeStyle = '#00e5ff'; c.stroke();
+    c.fillStyle = '#07080c'; c.lineWidth = 2 / z;
+    for (const q of k) { c.beginPath(); c.rect(q.x - 5 / z, q.y - 5 / z, 10 / z, 10 / z); c.fill(); c.stroke(); }
+    c.beginPath(); c.arc(t.x, t.y, 6 / z, 0, TAU); c.fill(); c.stroke();
+    if (this.local.prop) {
+      const cs = cellSize(g);
+      this.label(c, `${fmtNum(p.w / cs)} × ${fmtNum(p.h / cs)} squares`, p.x, Math.max(...k.map((q) => q.y)) + 12 / z, 'top', '#00e5ff');
+    }
+  },
+
+  /** Where a unit is on screen right now (it may be mid-drag), and the squares it would snap to. */
+  livePlace(t, now) {
+    const g = this.grid(), gh = this.eph.ghosts.get(t.id);
+    const p = this.local.drag?.id === t.id ? this.local.drag : gh && now - gh.t <= 2000 ? gh : null;
+    if (!p) return { ...tokenCenter(g, t), col: t.col, row: t.row, size: t.size };
+    return { x: p.x, y: p.y, size: t.size, col: Math.round((p.x - g.originX) / g.cellW - t.size / 2), row: Math.round((p.y - g.originY) / g.cellH - t.size / 2) };
+  },
+  /** Target lines from rim to rim, plus the one being aimed. */
+  targetLines(now = performance.now()) {
+    const s = store.s, g = this.grid(), aim = this.local.aim, out = [];
+    const add = (from, to, aiming) => {
+      const a = s.tokens[from], b = s.tokens[to];
+      if (!a || (!b && !aiming)) return;
+      const p = this.livePlace(a, now), q = b ? this.livePlace(b, now) : aim;
+      const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy) || 1, ra = tokenRadius(g, a), rb = b ? tokenRadius(g, b) : 0;
+      if (!b && len <= ra) return;
+      const k0 = Math.min(ra, len / 2) / len, k1 = 1 - Math.min(rb, len / 2) / len;
+      out.push({
+        from, x0: p.x + dx * k0, y0: p.y + dy * k0, x1: p.x + dx * k1, y1: p.y + dy * k1,
+        color: a.color || '#9aa3b5', aiming, text: b ? distLabel(cellDistance(p, q)) : '',
+      });
+    };
+    for (const [from, to] of Object.entries(s.targets || {})) if (aim?.from !== from) add(from, to, false);
+    if (aim) add(aim.from, aim.to, true);
+    return out;
+  },
+  drawTargetLine(c, l) {
+    const z = this.cam.z, len = Math.hypot(l.x1 - l.x0, l.y1 - l.y0);
+    if (len * z < 2) return;
+    const ux = (l.x1 - l.x0) / len, uy = (l.y1 - l.y0) / len, a = Math.min(12 / z, len);
+    const path = () => {
+      c.beginPath(); c.moveTo(l.x0, l.y0); c.lineTo(l.x1, l.y1);
+      c.moveTo(l.x1 - ux * a - uy * a * 0.6, l.y1 - uy * a + ux * a * 0.6); c.lineTo(l.x1, l.y1);
+      c.lineTo(l.x1 - ux * a + uy * a * 0.6, l.y1 - uy * a - ux * a * 0.6);
+    };
+    c.save();
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    if (l.aiming) c.setLineDash([8 / z, 7 / z]);
+    path(); c.lineWidth = 6 / z; c.strokeStyle = 'rgba(7,8,12,.7)'; c.stroke();
+    path(); c.lineWidth = 3 / z; c.strokeStyle = l.color; c.stroke();
+    c.restore();
   },
 
   drawGrid(c, g, mw, mh) {

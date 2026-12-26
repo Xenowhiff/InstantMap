@@ -40,4 +40,8 @@ CONTROLS
 - Drag empty map = pan, mouse wheel = zoom, drag a token = move it
 - Right-click a token = HP, status, size, hide, give a player control, delete
 - Alt-drag a token = duplicate it, Ctrl+Z = undo
-- Bottom toolbar: Move, Draw, Area of effect, Ping (hold = laser), Erase
+- Menu -> Props: drop in images of furniture, cars and so on, then drag them onto the map.
+  Drag a prop to move it, a corner to resize it, the round handle to turn it.
+  Right-click it to lock, hide or layer it.
+- Target tool: drag from one unit to another to show a line with the distance
+- Bottom toolbar: Move, Draw, Area of effect, Target, Ping (hold = laser), Erase

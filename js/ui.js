@@ -6,6 +6,7 @@ import { view } from './view.js';
 import { tools, setTool, nextName, duplicateToken, myColor } from './tools.js';
 import { net } from './net.js';
 import { isSaveFile } from './persist.js';
+import { propsTab, propMenu, placePropId, dropProps, droppedFiles } from './props.js';
 
 export const KINDS = { enemy: ['Enemy', '#ff3b5c'], npc: ['NPC', '#ffc233'], ally: ['Ally', '#3ddc84'], neutral: ['Neutral', '#9aa3b5'] };
 export const PLAYER_COLORS = ['#00e5ff', '#ff2bd6', '#ffd400', '#3ddc84', '#ff7a1a', '#a66bff', '#ff3b5c', '#f2f4f8'];
@@ -48,13 +49,17 @@ export function busy(msg) {
 }
 
 // ---------------- screens ----------------
-function dropZone({ title, sub, accept, onFiles, big }) {
-  const input = h('input', { type: 'file', accept, hidden: true, onchange: (e) => e.target.files.length && onFiles([...e.target.files]) });
+export function dropZone({ title, sub, accept, onFiles, big, multiple, readDrop }) {
+  const input = h('input', { type: 'file', accept, multiple, hidden: true, onchange: (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) onFiles(files); } });
   const dz = h('div', { class: `dropzone ${big ? 'big' : ''}`, tabindex: 0, onclick: () => input.click(), onkeydown: (e) => e.key === 'Enter' && input.click() },
     svg(UI.upload, big ? 40 : 22), h('div', { class: 'dz-title' }, title), sub && h('div', { class: 'dz-sub' }, sub), input);
   dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
   dz.addEventListener('dragleave', () => dz.classList.remove('over'));
-  dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('over'); if (e.dataTransfer.files.length) onFiles([...e.dataTransfer.files]); });
+  dz.addEventListener('drop', async (e) => {
+    e.preventDefault(); dz.classList.remove('over');
+    const files = readDrop ? await readDrop(e.dataTransfer) : [...e.dataTransfer.files];
+    if (files.length) onFiles(files);
+  });
   return dz;
 }
 
@@ -110,6 +115,7 @@ export function showGame(h_) {
   hooks = h_;
   tools.hooks.tokenMenu = tokenMenu;
   tools.hooks.shapeMenu = shapeMenu;
+  tools.hooks.propMenu = (p, sx, sy) => { propMenu(p, sx, sy); openMenuFor = p.id; };
   tools.hooks.closeMenus = closeMenus;
   tools.hooks.onTool = onTool;
   tools.hooks.onDrop = onDrop;
@@ -131,8 +137,9 @@ function buildToolbar() {
     b('move', UI.move, 'Move tokens / pan the map'),
     b('draw', UI.draw, 'Draw'),
     b('aoe', UI.aoe, 'Area of effect'),
+    b('target', UI.aim, 'Target: drag from one unit to another to show the distance'),
     b('ping', UI.ping, 'Ping (click) or laser pointer (hold and drag)'),
-    b('erase', UI.erase, 'Erase drawings and areas'),
+    b('erase', UI.erase, 'Erase drawings, areas and target lines'),
     h('span', { class: 'sep' }),
     h('button', { class: 'tool', title: 'Undo (Ctrl+Z)', onclick: () => { store.undoLast(); view.dirty = true; } }, svg(UI.undo, 22)));
 }
@@ -140,7 +147,7 @@ function buildToolbar() {
 function onTool(t) {
   if (!hud) return;
   for (const el of hud.toolbar.querySelectorAll('[data-tool]')) el.classList.toggle('on', el.dataset.tool === t);
-  if (t === 'draw' || t === 'aoe') showPop(t); else hud.pop.classList.add('hidden');
+  if (t === 'draw' || t === 'aoe' || t === 'target') showPop(t); else hud.pop.classList.add('hidden');
 }
 function togglePop(t) { if (hud.pop.classList.contains('hidden')) showPop(t); else hud.pop.classList.add('hidden'); }
 function showPop(t) {
@@ -153,6 +160,8 @@ function showPop(t) {
       }, c ? '' : '★'))),
       h('div', { class: 'seg' }, [0, 1, 2].map((i) => h('button', { class: tools.drawWidth === i ? 'on' : '', title: ['Thin', 'Medium', 'Thick'][i], onclick: () => { tools.drawWidth = i; showPop('draw'); } },
         h('span', { class: 'wdot', style: { width: `${4 + i * 5}px`, height: `${4 + i * 5}px` } })))));
+  } else if (t === 'target') {
+    pop.replaceChildren(h('div', { class: 'pop-hint' }, 'Drag from one unit to another, or click one and then the other.'));
   } else {
     pop.replaceChildren(h('div', { class: 'seg' }, [['circle', 'Circle / sphere'], ['cone', 'Cone'], ['line', 'Line'], ['square', 'Square / cube']].map(([k, label]) =>
       h('button', { class: tools.aoe === k ? 'on' : '', title: label, onclick: () => { tools.aoe = k; showPop('aoe'); } }, svg(UI[k], 20), h('span', {}, label.split(' ')[0])))),
@@ -181,7 +190,7 @@ export function onStateChange(kind, d) {
     setStatus(net.status);
     if (hud.drawer.classList.contains('open') && hud.tab === 'players') renderDrawer();
   }
-  if ((kind === 'removeToken' && openMenuFor === d?.id) || kind === 'reset' || kind === 'setMap') closeMenus();
+  if (((kind === 'removeToken' || kind === 'removeProp') && openMenuFor === d?.id) || kind === 'reset' || kind === 'setMap') closeMenus();
   if (kind === 'reset' && hud.drawer.classList.contains('open')) renderDrawer();
 }
 
@@ -194,15 +203,17 @@ function toggleDrawer(force) {
 
 function renderDrawer() {
   const tabs = store.isGM
-    ? [['tokens', 'Tokens', UI.token], ['map', 'Map', UI.map], ['players', 'Players', UI.users], ['game', 'Game', UI.save]]
+    ? [['tokens', 'Tokens', UI.token], ['props', 'Props', UI.prop], ['map', 'Map', UI.map], ['players', 'Players', UI.users], ['game', 'Game', UI.save]]
     : [['me', 'Me', UI.token]];
-  const body = { tokens: tokensTab, map: mapTab, players: playersTab, game: gameTab, me: meTab }[hud.tab]();
+  const body = { tokens: tokensTab, props: () => propsTab(refreshProps), map: mapTab, players: playersTab, game: gameTab, me: meTab }[hud.tab]();
   hud.drawer.replaceChildren(
     h('div', { class: 'dr-head' },
       h('div', { class: 'tabs' }, tabs.map(([k, label, icon]) => h('button', { class: hud.tab === k ? 'on' : '', onclick: () => { hud.tab = k; renderDrawer(); } }, svg(icon, 16), label))),
       h('button', { class: 'icon-btn', title: 'Close', onclick: () => toggleDrawer(false) }, svg(UI.x, 18))),
     h('div', { class: 'dr-body' }, body));
 }
+
+const refreshProps = () => { if (hud?.tab === 'props') renderDrawer(); };
 
 let kind = 'enemy';
 function tokensTab() {
@@ -265,10 +276,16 @@ async function placeImages(files, w) {
 function onDrop(e, w) {
   if (!store.s?.map) return;
   const data = e.dataTransfer.getData('application/x-instantmap');
-  if (data && store.isGM) { placeToken(JSON.parse(data), w); return; }
+  if (data && store.isGM) { const d = JSON.parse(data); if (d.prop) placePropId(d.prop, w); else placeToken(d, w); return; }
+  const asProps = store.isGM && hud.tab === 'props' && hud.drawer.classList.contains('open');
   const files = [...e.dataTransfer.files];
   if (!files.length) return;
   if (files.some((f) => /\.json$/i.test(f.name))) { if (store.isGM) hooks.loadFile?.(files.find((f) => /\.json$/i.test(f.name))); return; }
+  if (asProps) {
+    const all = droppedFiles(e.dataTransfer); // must be read before anything async
+    isSaveFile(files[0]).then((save) => (save ? hooks.loadFile?.(files[0]) : all.then((f) => dropProps(f, w)).then(refreshProps)));
+    return;
+  }
   if (store.isGM) isSaveFile(files[0]).then((save) => (save ? hooks.loadFile?.(files[0]) : placeImages(files, w)));
   else if (files[0].type.startsWith('image/')) tokenImage(files[0]).then((image) => { const p = store.s.players[store.me]; if (p) store.act('updateToken', { id: p.tokenId, patch: { image } }); });
 }
@@ -280,7 +297,7 @@ function mapTab() {
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn', onclick: () => hooks.importMap() }, svg(UI.upload, 16), 'New map'),
       h('button', { class: 'btn', onclick: () => { toggleDrawer(false); hooks.realign(); } }, svg(UI.grid, 16), 'Re-align grid')),
-    h('p', { class: 'hint' }, 'A new map keeps player tokens and clears enemies, drawings and areas.'),
+    h('p', { class: 'hint' }, 'A new map keeps player tokens and clears enemies, props, drawings and areas.'),
     h('div', { class: 'al-label' }, 'Grid overlay'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: g.visible, onchange: (e) => gv({ visible: e.target.checked }) }), 'Show grid lines'),
     h('div', { class: 'row' }, h('span', { class: 'dim' }, 'Opacity'),
@@ -318,7 +335,8 @@ function gameTab() {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: store.s.settings.showEnemyHp, onchange: (e) => { store.act('setSettings', { patch: { showEnemyHp: e.target.checked } }); view.dirty = true; } }), 'Players can see enemy HP bars'),
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn danger', onclick: () => store.act('clearStrokes', {}) }, svg(UI.erase, 16), 'Clear drawings'),
-      h('button', { class: 'btn danger', onclick: () => store.act('clearShapes', {}) }, svg(UI.aoe, 16), 'Clear areas')),
+      h('button', { class: 'btn danger', onclick: () => store.act('clearShapes', {}) }, svg(UI.aoe, 16), 'Clear areas'),
+      h('button', { class: 'btn danger', onclick: () => store.act('clearTargets', {}) }, svg(UI.aim, 16), 'Clear targets')),
     h('p', { class: 'hint' }, 'Undo (Ctrl+Z) brings cleared things back.'),
   ];
 }
@@ -347,7 +365,7 @@ function meTab() {
 let openMenuFor = null;
 export function closeMenus() { document.querySelectorAll('.menu').forEach((m) => m.remove()); openMenuFor = null; }
 
-function placeMenu(menu, sx, sy) {
+export function placeMenu(menu, sx, sy) {
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
   menu.style.left = `${clamp(sx + 8, 8, innerWidth - r.width - 8)}px`;
@@ -408,6 +426,7 @@ function tokenMenu(t, sx, sy) {
         const cur = store.s.tokens[t.id]?.controllers || [];
         upd({ controllers: e.target.checked ? [...new Set([...cur, id])] : cur.filter((x) => x !== id) });
       } }), h('span', { class: 'kdot', style: { background: p.color } }), p.name))),
+    store.s.targets?.[t.id] && h('button', { class: 'btn small', onclick: () => { store.act('removeTarget', { from: t.id }); closeMenus(); } }, svg(UI.aim, 14), 'Clear target'),
     gm && h('div', { class: 'm-actions' },
       h('button', { class: 'btn small', onclick: () => { upd({ hidden: !store.s.tokens[t.id].hidden }); closeMenus(); } }, svg(UI.eyeOff, 14), t.hidden ? 'Reveal' : 'Hide'),
       h('button', { class: 'btn small', onclick: () => { duplicateToken(store.s.tokens[t.id], 1); closeMenus(); } }, 'Duplicate'),
