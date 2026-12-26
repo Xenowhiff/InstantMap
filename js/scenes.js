@@ -4,7 +4,7 @@
 // players are in. A scene also has, for the GM only:
 //   start  { x, y } where players arrive, in map pixels
 //   party  { tokenId: { x, y } } where the units that left with the players were standing, for when they come back
-import { h, uid, toast, loadImage } from './util.js';
+import { h, uid, toast, loadImage, pickFile } from './util.js';
 import { UI, svg } from './icons.js';
 import { store, newState, unpack, applyOp, tokenCenter, sceneName } from './state.js';
 import { view } from './view.js';
@@ -124,13 +124,24 @@ function pickStart() {
 }
 
 // ---------------- GM screen ----------------
-/** Shown at the top while the GM looks at a scene the players are not in. */
+/** The strip of map tabs at the top. The one the players are in is green and says so, whichever one is open. */
+export function sceneTabs(hooks) {
+  return [
+    ...store.scenes.filter((s) => s.map).map((s) => {
+      const live = s === store.live, here = s === store.s, name = sceneName(s);
+      return h('button', { class: `map-tab ${here ? 'on' : ''} ${live ? 'live' : ''}`, role: 'tab', 'aria-selected': String(here), title: `${name}${live ? ': your players are on this map' : ': only you can see this map'}`, onclick: () => { if (!here) store.look(s); } },
+        live && h('span', { class: 'mt-live' }, svg(UI.users, 13), 'Players'), h('span', { class: 'mt-name' }, name));
+    }),
+    h('button', { class: 'map-tab mt-add', title: 'Add a map. Only you see it until you bring players there.', 'aria-label': 'Add a map', onclick: () => pickFile(`image/*,.json,${VTT_ACCEPT}`, hooks.addScene) }, svg(UI.plus, 16)),
+  ];
+}
+
+/** Shown under the tabs while the GM looks at a scene the players are not in. */
 export function sceneBar() {
   const s = store.s;
   return [
-    h('span', { class: 'sb-text' }, 'Only you see ', h('b', {}, sceneName(s))),
+    h('span', { class: 'sb-text' }, 'Only you see this map'),
     h('button', { class: 'btn small', title: 'Choose where players arrive in this scene', onclick: pickStart }, svg(UI.flag, 14), s.start ? 'Move arrival spot' : 'Set arrival spot'),
-    h('button', { class: 'btn small', title: `Back to ${sceneName(store.live)}`, onclick: () => store.look(store.live) }, 'Back to players'),
     h('button', { class: 'btn small primary', onclick: () => bringPlayers(s) }, svg(UI.users, 14), 'Bring players here'),
   ];
 }

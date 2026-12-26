@@ -49,7 +49,7 @@ What changed in each version is on the [Releases page](https://github.com/Xenowh
 | Draw walls, doors and windows (GM) | Walls tool, or menu > Map > Find walls to detect them |
 | Open or close a door (GM) | click its round handle with the Move tool |
 | Hide what players can't see (GM) | menu > Map > Walls and sight |
-| Prepare more maps (GM) | menu > Scenes, drop a map. Only you see it until you click **Bring players** |
+| Prepare more maps (GM) | click **+** beside the map tabs. Only you see a new map until you click **Bring players here** |
 | Undo | Ctrl+Z or the toolbar button |
 | Delete | select a token, prop or area, press Delete |
 

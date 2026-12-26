@@ -49,7 +49,8 @@ Where the app stands, what is planned, and how we work on it. Update this file w
   - **Universal VTT files** (`.dd2vtt`, `.uvtt`, `.df2vtt`) import with their own grid, walls and doors, so nothing has to be detected. Openings marked not closed become windows. Lights are ignored.
   - Stored as `walls` (`{ id: { x1, y1, x2, y2, kind, open } }`, in map pixels), changed only by the `editWalls` op. In save files too. A new map clears them.
 - **Scenes:** one game can hold several maps. The GM prepares them out of sight and moves everyone between them, from menu > Scenes.
-  - Adding a map, or a save file, makes a new scene that only the GM sees. While the GM works on it, players carry on in theirs. An amber bar at the top shows which scene the GM is looking at when it isn't the players' one.
+  - Adding a map, or a save file, makes a new scene that only the GM sees. While the GM works on it, players carry on in theirs.
+  - **Map tabs:** the GM has a tab for every scene along the top, and + adds one. The players' map is green with a "Players" badge, and the open tab has a cyan outline. When those differ, a bar below offers "Set arrival spot" and "Bring players here". Players have no tabs.
   - "Bring players" moves every player and their units, with HP and status. Allies that a player controls go along too, and any other unit can with a tick in its right-click menu. Everything else (enemies, props, walls, drawings, areas, target lines) stays in its scene.
   - Players arrive at the scene's arrival spot, or in the middle of the map, on the same side of any walls. In a scene they have been in before, they stand where they left off, unless the GM has set a new arrival spot since.
   - Players are never sent the other scenes, scene names or arrival spots. The map picture is sent when they are moved, so a big map takes them a moment to load.
@@ -139,7 +140,7 @@ Plain JavaScript modules and a canvas. No build step and no packages to install.
 | `js/view.js` | Drawing the map, camera |
 | `js/tools.js` | Mouse and touch input, tools |
 | `js/ui.js`, `js/icons.js`, `css/style.css` | Screens, toolbar, drawer, menus, look |
-| `js/scenes.js` | Moving players between scenes, adding scenes, Scenes tab, the bar for a scene being prepared |
+| `js/scenes.js` | Moving players between scenes, adding scenes, map tabs, Scenes tab in the menu, the bar for a scene being prepared |
 | `js/props.js` | Prop library, image import and clean-up, Props tab, prop menu |
 | `js/walls/geom.js` | Movement around walls, line of sight. Used by the GM and players. |
 | `js/walls/ui.js`, `js/walls/draw.js` | Walls tool, Map tab section, Find walls panel; drawing walls and the dark areas |

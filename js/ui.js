@@ -9,7 +9,7 @@ import { isSaveFile } from './persist.js';
 import { initWalls, onWallTool, wallsPop, wallsSection, closeFind } from './walls/ui.js';
 import { VERSION } from './version.js';
 import { isVtt, VTT_ACCEPT } from './walls/uvtt.js';
-import { scenesTab, sceneBar, follows } from './scenes.js';
+import { scenesTab, sceneBar, sceneTabs, follows } from './scenes.js';
 import { propsTab, propMenu, placePropId, dropProps, droppedFiles } from './props.js';
 
 export const KINDS = { enemy: ['Enemy', '#ff3b5c'], npc: ['NPC', '#ffc233'], ally: ['Ally', '#3ddc84'], neutral: ['Neutral', '#9aa3b5'] };
@@ -145,16 +145,22 @@ export function showGame(h_) {
   const toolbar = buildToolbar();
   const menuBtn = h('button', { class: 'icon-btn panel corner', title: store.isGM ? 'GM tools' : 'Menu', onclick: () => toggleDrawer() }, svg(UI.menu, 22));
   const drawer = h('div', { class: 'drawer panel' });
-  const pop = h('div', { class: 'pop panel hidden' }), bar = h('div', { class: 'scene-bar panel hidden' });
-  ui().replaceChildren(h('div', { id: 'hud' }, status, menuBtn, bar, toolbar, pop, drawer));
-  hud = { status, toolbar, drawer, pop, bar, tab: store.isGM ? 'tokens' : 'me' };
+  const pop = h('div', { class: 'pop panel hidden' }), bar = h('div', { class: 'scene-bar panel hidden' }), maps = store.isGM && h('div', { class: 'map-tabs panel', role: 'tablist', 'aria-label': 'Maps' });
+  ui().replaceChildren(h('div', { id: 'hud' }, h('div', { class: 'topbar' }, status, maps), menuBtn, bar, toolbar, pop, drawer));
+  hud = { status, toolbar, drawer, pop, bar, maps, tab: store.isGM ? 'tokens' : 'me' };
   onTool(tools.tool);
   setStatus(net.status);
   drawBar();
 }
 
-/** GM: a reminder that the scene on screen is not the one the players are in. */
+/** GM: a tab for every map, and what can be done with the one on screen while the players are in another. */
 function drawBar() {
+  if (hud.maps) {
+    const at = hud.maps.scrollLeft;
+    hud.maps.replaceChildren(...sceneTabs(hooks));
+    hud.maps.scrollLeft = at;
+    hud.maps.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
   const parts = store.isGM && store.s !== store.live ? sceneBar() : null;
   hud.bar.classList.toggle('hidden', !parts);
   hud.bar.replaceChildren(...(parts || []));
@@ -213,7 +219,7 @@ export function setStatus(st) {
   const online = Object.values(store.s?.players || {}).filter((p) => p.online).length;
   hud.status.className = `status panel ${cls}`;
   hud.status.querySelector('.st-text').textContent = store.isGM && st === 'live' ? `Live · ${online} player${online === 1 ? '' : 's'}` : txt;
-  hud.status.querySelector('.st-map').textContent = store.s?.map ? ` · ${sceneName(store.s)}` : '';
+  hud.status.querySelector('.st-map').textContent = !store.isGM && store.s?.map ? ` · ${sceneName(store.s)}` : ''; // the GM has the map tabs
 }
 
 /** Called by main on every state change. */

@@ -51,7 +51,8 @@ CONTROLS
   "Find walls" suggests some. Click a door's round handle to open or close it.
 - Menu -> Map -> Walls and sight: hide what players can't see
 - Maps saved as .dd2vtt, .uvtt or .df2vtt bring their own walls and doors
-- Menu -> Scenes: add more maps and set them up while your players stay where they are.
+- Map tabs at the top (GM only): click + to add a map and set it up while your players
+  stay where they are. The green tab is the map your players are on.
   "Bring players" moves everyone there. Coming back, they stand where they left off.
 - Target tool: drag from one unit to another to show a line with the distance
 - Bottom toolbar: Move, Draw, Area of effect, Target, Ping (hold = laser), Erase, Walls (GM)
