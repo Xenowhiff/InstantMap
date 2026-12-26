@@ -2,7 +2,15 @@
 import { clone } from './util.js';
 
 export function newState(roomId) {
-  return { version: 1, roomId, map: null, tokens: {}, shapes: {}, strokes: {}, players: {}, settings: { showEnemyHp: false } };
+  return { version: 1, roomId, map: null, tokens: {}, shapes: {}, strokes: {}, props: {}, assets: {}, players: {}, settings: { showEnemyHp: false } };
+}
+
+/** Bring a state from a file, autosave or older GM up to date, and drop prop images nothing uses any more. */
+export function normalize(s) {
+  s.props ||= {}; s.assets ||= {};
+  const used = new Set(Object.values(s.props).map((p) => p.asset));
+  for (const id of Object.keys(s.assets)) if (!used.has(id)) delete s.assets[id];
+  return s;
 }
 
 export function tokenCenter(g, t) {
@@ -27,7 +35,7 @@ export function freeCellNear(s, col, row) {
 export function applyOp(s, op, d) {
   switch (op) {
     case 'setMap': {
-      s.map = d.map; s.shapes = {}; s.strokes = {};
+      s.map = d.map; s.shapes = {}; s.strokes = {}; s.props = {}; s.assets = {};
       let row = 0;
       for (const id of Object.keys(s.tokens)) {
         const t = s.tokens[id];
@@ -52,6 +60,10 @@ export function applyOp(s, op, d) {
     case 'addToken': s.tokens[d.token.id] = d.token; break;
     case 'updateToken': if (s.tokens[d.id]) Object.assign(s.tokens[d.id], d.patch); break;
     case 'removeToken': delete s.tokens[d.id]; break;
+    case 'addAsset': s.assets[d.id] = d.asset; break; // prop image, stored once however many copies are placed
+    case 'addProp': s.props[d.prop.id] = d.prop; break;
+    case 'updateProp': if (s.props[d.id]) Object.assign(s.props[d.id], d.patch); break;
+    case 'removeProp': delete s.props[d.id]; break;
     case 'addShape': s.shapes[d.shape.id] = d.shape; break;
     case 'updateShape': if (s.shapes[d.id]) Object.assign(s.shapes[d.id], d.patch); break;
     case 'removeShape': delete s.shapes[d.id]; break;
@@ -98,6 +110,9 @@ function inverse(s, op, d) {
     case 'addToken': return [['removeToken', { id: d.token.id }]];
     case 'removeToken': return s.tokens[d.id] && [['addToken', { token: clone(s.tokens[d.id]) }]];
     case 'updateToken': return s.tokens[d.id] && [['updateToken', { id: d.id, patch: prev(s.tokens[d.id], d.patch) }]];
+    case 'addProp': return [['removeProp', { id: d.prop.id }]];
+    case 'removeProp': return s.props[d.id] && [['addProp', { prop: clone(s.props[d.id]) }]];
+    case 'updateProp': return s.props[d.id] && [['updateProp', { id: d.id, patch: prev(s.props[d.id], d.patch) }]];
     case 'addShape': return [['removeShape', { id: d.shape.id }]];
     case 'removeShape': return s.shapes[d.id] && [['addShape', { shape: clone(s.shapes[d.id]) }]];
     case 'updateShape': return s.shapes[d.id] && [['updateShape', { id: d.id, patch: prev(s.shapes[d.id], d.patch) }]];
@@ -120,7 +135,7 @@ export const store = {
   undo: [],
   subs: new Set(),
   net: null, // set by net.js: { local(op, d) }
-  set(state) { this.s = state; this.undo = []; this.emit('reset'); },
+  set(state) { this.s = normalize(state); this.undo = []; this.emit('reset'); },
   on(fn) { this.subs.add(fn); return () => this.subs.delete(fn); },
   emit(kind, d) { for (const f of this.subs) f(kind, d); },
   /** Perform a local action: permission check, undo record, apply, network. */

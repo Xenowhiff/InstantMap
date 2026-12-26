@@ -1,5 +1,5 @@
 // Peer-to-peer networking (PeerJS). The GM's browser is the host and the source of truth.
-import { store, applyOp, allowed, freeCellNear } from './state.js';
+import { store, applyOp, allowed, freeCellNear, normalize } from './state.js';
 import { uid } from './util.js';
 
 const PREFIX = 'instantmap-';
@@ -19,7 +19,7 @@ export const net = {
   },
   playerCount() { return [...this.conns].filter((c) => c.open && c.playerId).length; },
   /** GM: push the full state to everyone (after loading a save). */
-  syncAll() { for (const c of this.conns) if (c.open) c.send({ t: 'sync', state: publicState() }); },
+  syncAll() { for (const c of this.conns) if (c.open) sendState(c, { t: 'sync' }); },
   kick(pid) {
     for (const c of this.conns) if (c.playerId === pid) { c.send({ t: 'kicked' }); setTimeout(() => c.close(), 300); }
     store.act('removePlayer', { id: pid }, { undo: false });
@@ -29,14 +29,21 @@ store.net = net;
 
 function setStatus(s) { net.status = s; net.onStatus?.(s); }
 
-/** State as players may see it: hidden tokens stripped. */
+/** State as players may see it: hidden tokens and props stripped. */
 function publicState() {
   const s = JSON.parse(JSON.stringify(store.s));
   for (const id of Object.keys(s.tokens)) if (s.tokens[id].hidden) delete s.tokens[id];
-  return s;
+  for (const id of Object.keys(s.props)) if (s.props[id].hidden) delete s.props[id];
+  return normalize(s); // drops the images of hidden props
 }
 
-/** Translate an op for players, so hidden tokens never leave the GM's browser. */
+function sendState(conn, msg) {
+  const state = publicState();
+  conn.assets = new Set(Object.keys(state.assets)); // prop images this player already has
+  conn.send({ ...msg, state });
+}
+
+/** Translate an op for players, so hidden tokens and props never leave the GM's browser. */
 function forPlayers(op, d) {
   if (op === 'addToken') return d.token.hidden ? [] : [[op, d]];
   if (op === 'updateToken') {
@@ -46,12 +53,30 @@ function forPlayers(op, d) {
     if (d.patch.hidden === false) return [['addToken', { token: t }]];
     return t.hidden ? [] : [[op, d]];
   }
+  if (op === 'addAsset') return []; // sent along with the first visible prop that uses it
+  if (op === 'addProp') return d.prop.hidden ? [] : [[op, d]];
+  if (op === 'updateProp') {
+    const p = store.s.props[d.id];
+    if (!p) return [[op, d]];
+    if (d.patch.hidden === true) return [['removeProp', { id: d.id }]];
+    if (d.patch.hidden === false) return [['addProp', { prop: p }]];
+    return p.hidden ? [] : [[op, d]];
+  }
   return [[op, d]];
 }
 
 function broadcast(op, d, by) {
   for (const [o, dd] of forPlayers(op, d)) {
-    for (const c of net.conns) if (c.open && c.playerId) c.send({ t: 'patch', op: o, d: dd, by });
+    for (const c of net.conns) {
+      if (!c.open || !c.playerId) continue;
+      if (o === 'setMap') c.assets = new Set();
+      if (o === 'addProp' && !c.assets.has(dd.prop.asset)) {
+        const id = dd.prop.asset;
+        c.assets.add(id);
+        c.send({ t: 'patch', op: 'addAsset', d: { id, asset: store.s.assets[id] }, by });
+      }
+      c.send({ t: 'patch', op: o, d: dd, by });
+    }
   }
 }
 
@@ -126,7 +151,7 @@ function gmReceive(conn, msg) {
       }
       store.act('setPlayer', { id: pid, player: { name: name || p?.name || 'Player', color: color || p?.color, tokenId: tok.id, online: true } }, { undo: false });
       net.conns.add(conn);
-      conn.send({ t: 'welcome', state: publicState(), you: pid });
+      sendState(conn, { t: 'welcome', you: pid });
       break;
     }
     case 'intent': {
@@ -135,7 +160,7 @@ function gmReceive(conn, msg) {
         applyOp(store.s, msg.op, msg.d);
         broadcast(msg.op, msg.d, pid);
         store.emit(msg.op, msg.d);
-      } else if (pid) conn.send({ t: 'sync', state: publicState() });
+      } else if (pid) sendState(conn, { t: 'sync' });
       break;
     }
     case 'eph': {
@@ -168,7 +193,7 @@ export function joinGame(roomId, hello) {
           store.me = msg.you; store.set(msg.state); setStatus('connected');
           gotWelcome = true; net.onWelcome?.();
           break;
-        case 'sync': store.s = msg.state; store.emit('reset'); break;
+        case 'sync': store.s = normalize(msg.state); store.emit('reset'); break;
         case 'patch': if (store.s && msg.by !== store.me) store.remote(msg.op, msg.d); break;
         case 'eph': net.onEph?.(msg.e, msg.from); break;
         case 'kicked': net.kicked = true; net.onKicked?.(); break;

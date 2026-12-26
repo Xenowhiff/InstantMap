@@ -21,7 +21,11 @@ function tx(mode, fn) {
   }));
 }
 export const idbGet = (k) => tx('readonly', (s) => s.get(k)).catch(() => null);
-export const idbSet = (k, v) => tx('readwrite', (s) => s.put(v, k)).catch((e) => console.warn('autosave failed', e));
+/** Resolves to false if the browser refused to store it. */
+export const idbSet = (k, v) => tx('readwrite', (s) => s.put(v, k)).then(() => true, (e) => { console.warn('saving in the browser failed', e); return false; });
+export const idbDel = (k) => tx('readwrite', (s) => s.delete(k)).catch(() => {});
+/** Every value whose key starts with `prefix`. */
+export const idbAll = (prefix) => tx('readonly', (s) => s.getAll(IDBKeyRange.bound(prefix, prefix + '\uffff'))).catch(() => []);
 
 // ---- PNG save files ----
 // "Save to file" writes a PNG: its pixels are a preview of the encounter (map, drawings, tokens),

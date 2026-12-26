@@ -158,6 +158,19 @@ body.aligning #ui { display: none; }
 .plist { display: flex; flex-direction: column; gap: 4px; }
 .prow { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 9px; background: rgba(255,255,255,.04); }
 
+/* ---------- props ---------- */
+.prop-lib { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.prop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.prop-tile { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.prop-pic { height: 88px; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.07); cursor: grab; display: flex; align-items: center; justify-content: center; }
+.prop-pic:hover { border-color: var(--cyan); background: rgba(255,255,255,.12); }
+.prop-pic img { max-width: 100%; max-height: 100%; }
+.prop-tile input { font-size: 11.5px; padding: 3px 4px; text-align: center; color: var(--dim); background: none; border-color: transparent; }
+.prop-tile input:hover, .prop-tile input:focus { color: var(--text); border-color: var(--line-2); }
+.prop-del { position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: rgba(7,8,12,.7); color: var(--dim); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; }
+.prop-del:hover { color: var(--bad); }
+
 /* ---------- menus ---------- */
 .menu { position: fixed; z-index: 30; width: 290px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
 .menu-name { font-weight: 650; font-size: 15px; width: 100%; }

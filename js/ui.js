@@ -6,6 +6,7 @@ import { view } from './view.js';
 import { tools, setTool, nextName, duplicateToken, myColor } from './tools.js';
 import { net } from './net.js';
 import { isSaveFile } from './persist.js';
+import { propsTab, propMenu, placePropId, dropProps } from './props.js';
 
 export const KINDS = { enemy: ['Enemy', '#ff3b5c'], npc: ['NPC', '#ffc233'], ally: ['Ally', '#3ddc84'], neutral: ['Neutral', '#9aa3b5'] };
 export const PLAYER_COLORS = ['#00e5ff', '#ff2bd6', '#ffd400', '#3ddc84', '#ff7a1a', '#a66bff', '#ff3b5c', '#f2f4f8'];
@@ -48,13 +49,17 @@ export function busy(msg) {
 }
 
 // ---------------- screens ----------------
-function dropZone({ title, sub, accept, onFiles, big }) {
-  const input = h('input', { type: 'file', accept, hidden: true, onchange: (e) => e.target.files.length && onFiles([...e.target.files]) });
+export function dropZone({ title, sub, accept, onFiles, big, multiple, readDrop }) {
+  const input = h('input', { type: 'file', accept, multiple, hidden: true, onchange: (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) onFiles(files); } });
   const dz = h('div', { class: `dropzone ${big ? 'big' : ''}`, tabindex: 0, onclick: () => input.click(), onkeydown: (e) => e.key === 'Enter' && input.click() },
     svg(UI.upload, big ? 40 : 22), h('div', { class: 'dz-title' }, title), sub && h('div', { class: 'dz-sub' }, sub), input);
   dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
   dz.addEventListener('dragleave', () => dz.classList.remove('over'));
-  dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('over'); if (e.dataTransfer.files.length) onFiles([...e.dataTransfer.files]); });
+  dz.addEventListener('drop', async (e) => {
+    e.preventDefault(); dz.classList.remove('over');
+    const files = readDrop ? await readDrop(e.dataTransfer) : [...e.dataTransfer.files];
+    if (files.length) onFiles(files);
+  });
   return dz;
 }
 
@@ -110,6 +115,7 @@ export function showGame(h_) {
   hooks = h_;
   tools.hooks.tokenMenu = tokenMenu;
   tools.hooks.shapeMenu = shapeMenu;
+  tools.hooks.propMenu = (p, sx, sy) => { propMenu(p, sx, sy); openMenuFor = p.id; };
   tools.hooks.closeMenus = closeMenus;
   tools.hooks.onTool = onTool;
   tools.hooks.onDrop = onDrop;
@@ -181,7 +187,7 @@ export function onStateChange(kind, d) {
     setStatus(net.status);
     if (hud.drawer.classList.contains('open') && hud.tab === 'players') renderDrawer();
   }
-  if ((kind === 'removeToken' && openMenuFor === d?.id) || kind === 'reset' || kind === 'setMap') closeMenus();
+  if (((kind === 'removeToken' || kind === 'removeProp') && openMenuFor === d?.id) || kind === 'reset' || kind === 'setMap') closeMenus();
   if (kind === 'reset' && hud.drawer.classList.contains('open')) renderDrawer();
 }
 
@@ -194,9 +200,9 @@ function toggleDrawer(force) {
 
 function renderDrawer() {
   const tabs = store.isGM
-    ? [['tokens', 'Tokens', UI.token], ['map', 'Map', UI.map], ['players', 'Players', UI.users], ['game', 'Game', UI.save]]
+    ? [['tokens', 'Tokens', UI.token], ['props', 'Props', UI.prop], ['map', 'Map', UI.map], ['players', 'Players', UI.users], ['game', 'Game', UI.save]]
     : [['me', 'Me', UI.token]];
-  const body = { tokens: tokensTab, map: mapTab, players: playersTab, game: gameTab, me: meTab }[hud.tab]();
+  const body = { tokens: tokensTab, props: () => propsTab(() => { if (hud?.tab === 'props') renderDrawer(); }), map: mapTab, players: playersTab, game: gameTab, me: meTab }[hud.tab]();
   hud.drawer.replaceChildren(
     h('div', { class: 'dr-head' },
       h('div', { class: 'tabs' }, tabs.map(([k, label, icon]) => h('button', { class: hud.tab === k ? 'on' : '', onclick: () => { hud.tab = k; renderDrawer(); } }, svg(icon, 16), label))),
@@ -265,10 +271,12 @@ async function placeImages(files, w) {
 function onDrop(e, w) {
   if (!store.s?.map) return;
   const data = e.dataTransfer.getData('application/x-instantmap');
-  if (data && store.isGM) { placeToken(JSON.parse(data), w); return; }
+  if (data && store.isGM) { const d = JSON.parse(data); if (d.prop) placePropId(d.prop, w); else placeToken(d, w); return; }
+  const asProps = store.isGM && hud.tab === 'props' && hud.drawer.classList.contains('open');
   const files = [...e.dataTransfer.files];
   if (!files.length) return;
   if (files.some((f) => /\.json$/i.test(f.name))) { if (store.isGM) hooks.loadFile?.(files.find((f) => /\.json$/i.test(f.name))); return; }
+  if (asProps && !/^instantmap-/i.test(files[0].name)) { dropProps(e.dataTransfer, w); return; }
   if (store.isGM) isSaveFile(files[0]).then((save) => (save ? hooks.loadFile?.(files[0]) : placeImages(files, w)));
   else if (files[0].type.startsWith('image/')) tokenImage(files[0]).then((image) => { const p = store.s.players[store.me]; if (p) store.act('updateToken', { id: p.tokenId, patch: { image } }); });
 }
@@ -280,7 +288,7 @@ function mapTab() {
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn', onclick: () => hooks.importMap() }, svg(UI.upload, 16), 'New map'),
       h('button', { class: 'btn', onclick: () => { toggleDrawer(false); hooks.realign(); } }, svg(UI.grid, 16), 'Re-align grid')),
-    h('p', { class: 'hint' }, 'A new map keeps player tokens and clears enemies, drawings and areas.'),
+    h('p', { class: 'hint' }, 'A new map keeps player tokens and clears enemies, props, drawings and areas.'),
     h('div', { class: 'al-label' }, 'Grid overlay'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: g.visible, onchange: (e) => gv({ visible: e.target.checked }) }), 'Show grid lines'),
     h('div', { class: 'row' }, h('span', { class: 'dim' }, 'Opacity'),
@@ -347,7 +355,7 @@ function meTab() {
 let openMenuFor = null;
 export function closeMenus() { document.querySelectorAll('.menu').forEach((m) => m.remove()); openMenuFor = null; }
 
-function placeMenu(menu, sx, sy) {
+export function placeMenu(menu, sx, sy) {
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
   menu.style.left = `${clamp(sx + 8, 8, innerWidth - r.width - 8)}px`;
