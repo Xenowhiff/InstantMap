@@ -6,6 +6,7 @@ import { tools } from '../tools.js';
 
 const METHOD_TEXT = {
   lines: 'Found the printed grid',
+  file: 'Grid from the map file',
   filename: 'Size read from the file name',
   gridless: 'No printed grid found: best guess from the image size',
   manual: 'Set by hand',

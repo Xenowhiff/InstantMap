@@ -36,6 +36,16 @@ Where the app stands, what is planned, and how we work on it. Update this file w
   - On the map: drag to move (Shift snaps to half squares), corners resize in proportion, the round handle turns. Right-click to set an exact size, layer, lock, hide, duplicate or delete. Locked props let you drag the map through them. Hidden props and their images are never sent to players.
   - Props are drawn above the map and below the grid lines, drawings, areas and tokens. They sit at a spot on the map image, not in squares, so re-aligning the grid leaves them in place. A new map clears them.
   - The library is in the GM's browser (IndexedDB, keys `prop:<id>`). Game state has `props` (position, size, angle, layer `z`) and `assets` (each image once, however many copies). Both are in save files, and each player is sent an image only once.
+- **Walls, doors and line of sight:** the GM's Walls tool draws walls, rooms, doors and windows, and edits or erases them. Settings are in menu > Map > Walls and sight.
+  - Walls and closed doors stop movement and sight. Windows stop movement only. With the Move tool, the GM clicks a door's round handle to open or close it.
+  - Players can't move a unit where there is no way through; the GM's browser checks this too. Moving shows the shortest way around walls and counts its squares. The GM can move units through walls (amber label).
+  - What players can't see can be shown (the default), dimmed or black. With dimmed or black, units out of sight are never sent to that player's browser. "Players share what they see" pools the party's sight. "Show me what the selected unit sees" is a preview for the GM only.
+  - Target lines say "blocked" when a wall is in the way.
+  - **Find walls** runs after a new map is aligned, or from the Walls tool. It looks for the color that forms long, thin bands and shows the result for the GM to add or skip. The GM can click the walls on the map to pick the color, or load a separate picture of only the walls.
+  - **Universal VTT files** (`.dd2vtt`, `.uvtt`, `.df2vtt`) import with their own grid, walls and doors, so nothing has to be detected. Openings marked not closed become windows. Lights are ignored.
+  - Stored as `walls` (`{ id: { x1, y1, x2, y2, kind, open } }`, in map pixels), changed only by the `editWalls` op. In save files too. A new map clears them.
+
+Wall self-test on 25 December 2026, on 12 drawn floor plans with solid walls: 99% of wall length found, 98% of the result real. On Jake's painted maps it is much weaker: judged by eye, about half the walls on the two facility maps (Helix, precinct) with some false ones, and nothing usable on the sewer and city maps.
 
 Grid self-test on 25 December 2026: 58 of 60 synthetic gridded maps aligned (97%), no false grids on 20 gridless ones. The spec's goal is 95%.
 
@@ -43,6 +53,10 @@ Grid self-test on 25 December 2026: 58 of 60 synthetic gridded maps aligned (97%
 
 - The permanent link lives in the host's browser. Another browser or computer, or clearing site data, gives a new link. There is no way yet to move or replace a link.
 - The prop library also belongs to one browser and address. Save files carry the props on the map, and "Add to library" in a prop's menu brings them into another browser's library.
+- Line of sight hides units, but the map picture, props and wall positions are still in every player's browser, only covered up. A player who digs through the page could find them.
+- Players don't keep a memory of places they have explored: out of sight is dimmed or black again.
+- Big units need only a gap their middle fits through.
+- Props don't block movement or sight. Draw a wall over one if it should.
 - The GM's browser tab must stay open, and the launcher window too when running a downloaded copy.
 - A player with an older cached page can meet a GM on a newer one for about 10 minutes after a push, so don't push just before or during a game.
 - Players connect directly to the GM's browser. There is no relay (TURN) server, so some strict work or school networks can't connect.
@@ -59,13 +73,15 @@ Nothing scheduled.
 ### Ideas, not scheduled
 
 - Move a host's link to another browser, or replace it
+- AI wall detection for painted maps. It needs a paid AI service and somewhere safe to keep its key, which a plain website doesn't have.
+- Let players open doors
 - Relay (TURN) server, if someone's network blocks direct connections
 
 Left out of the first version in PLAN.md:
 
 - Turn order / initiative
 - Dice roller, character sheets and abilities
-- Line of sight and fog of war
+- Fog of war that remembers explored places
 - Multiple scenes
 - Ruler tool (measuring between two spots rather than units), keyboard shortcuts for tools
 - Chat, sound, hex grids
@@ -84,7 +100,7 @@ Left out of the first version in PLAN.md:
 
 1. Make changes in the project folder.
 2. Try them: `node dev-server.js`, then open http://localhost:3000. You are the GM. To test as a player on your unpushed code, open `http://localhost:3000/#r=<room>` in a private window, using the room at the end of your invite link. The copied invite link itself opens the live website.
-3. After touching grid detection, open http://localhost:3000/?selftest.
+3. After touching grid detection, open http://localhost:3000/?selftest. After touching wall detection, open http://localhost:3000/?selftest=walls.
 4. Update this file, and `HOW TO USE.txt` and `README.md` if users will notice the change.
 5. Double-click `push.bat`. It commits, pushes, then offers to publish a new version. Pushing to `main` updates the website for everyone within a few minutes.
 
@@ -111,6 +127,10 @@ Plain JavaScript modules and a canvas. No build step and no packages to install.
 | `js/tools.js` | Mouse and touch input, tools |
 | `js/ui.js`, `js/icons.js`, `css/style.css` | Screens, toolbar, drawer, menus, look |
 | `js/props.js` | Prop library, image import and clean-up, Props tab, prop menu |
+| `js/walls/geom.js` | Movement around walls, line of sight. Used by the GM and players. |
+| `js/walls/ui.js`, `js/walls/draw.js` | Walls tool, Map tab section, Find walls panel; drawing walls and the dark areas |
+| `js/walls/detect.js` | Wall detection (runs in a worker). `js/walls/selftest.js` tests it. |
+| `js/walls/uvtt.js` | Reads Universal VTT files |
 | `js/persist.js` | Save files, autosave and the stored prop library |
 | `js/grid/` | Grid detection (runs in a worker) and the alignment screen |
 | `js/selftest.js` | Grid detection self-test |

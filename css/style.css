@@ -217,3 +217,7 @@ body.aligning #ui { display: none; }
   .dropzone.big { min-height: 200px; }
   .status .st-map { display: none; }
 }
+
+/* ---------- find walls ---------- */
+.walls-panel { z-index: 16; bottom: auto; max-height: calc(100vh - 24px); }
+@media (max-width: 760px) { .walls-panel { bottom: 0; max-height: 45vh; } }

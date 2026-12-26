@@ -1,6 +1,7 @@
 // Peer-to-peer networking (PeerJS). The GM's browser is the host and the source of truth.
 import { store, applyOp, allowed, freeCellNear, targetsOf, normalize } from './state.js';
 import { uid } from './util.js';
+import { tokenVisible, visionOn, eyes, canSee, collides, route } from './walls/geom.js';
 
 const PREFIX = 'instantmap-';
 const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
@@ -14,7 +15,7 @@ export const net = {
     else if (this.host?.open) this.host.send({ t: 'intent', op, d });
   },
   eph(e) {
-    if (this.role === 'gm') { for (const c of this.conns) if (c.open) c.send({ t: 'eph', e, from: 'gm' }); }
+    if (this.role === 'gm') { for (const c of this.conns) if (c.open && mayShow(c, e)) c.send({ t: 'eph', e, from: 'gm' }); }
     else if (this.host?.open) this.host.send({ t: 'eph', e });
   },
   playerCount() { return [...this.conns].filter((c) => c.open && c.playerId).length; },
@@ -29,33 +30,57 @@ store.net = net;
 
 function setStatus(s) { net.status = s; net.onStatus?.(s); }
 
-/** State as players may see it: hidden tokens (with their target lines) and hidden props stripped. */
-function publicState() {
+/** State as one player may see it: hidden and out-of-sight tokens (with their target lines) and hidden props stripped. */
+function publicState(pid) {
   const s = JSON.parse(JSON.stringify(store.s));
-  for (const id of Object.keys(s.tokens)) if (s.tokens[id].hidden) applyOp(s, 'removeToken', { id });
+  for (const id of Object.keys(s.tokens)) if (!tokenVisible(store.s, pid, s.tokens[id])) applyOp(s, 'removeToken', { id });
   for (const id of Object.keys(s.props)) if (s.props[id].hidden) delete s.props[id];
   return normalize(s); // drops the images of hidden props
 }
 
 function sendState(conn, msg) {
-  const state = publicState();
+  const state = publicState(conn.playerId);
+  conn.known = new Set(Object.keys(state.tokens)); // units this player has been told about
   conn.assets = new Set(Object.keys(state.assets)); // prop images this player already has
   conn.send({ ...msg, state });
 }
 
-/** Translate an op for players, so hidden tokens and props never leave the GM's browser. */
-function forPlayers(op, d) {
-  if (op === 'addToken') return d.token.hidden ? [] : [[op, d]];
-  if (op === 'updateToken') {
-    const t = store.s.tokens[d.id];
-    if (!t) return [[op, d]];
-    if (d.patch.hidden === true) return [['removeToken', { id: d.id }]];
-    if (d.patch.hidden === false) {
-      const seen = targetsOf(store.s, d.id).filter((ids) => ids.every((id) => !store.s.tokens[id]?.hidden));
-      return [['addToken', { token: t }], ...seen.map(([from, to]) => ['setTarget', { from, to }])];
-    }
-    return t.hidden ? [] : [[op, d]];
+/** Don't show a player a drag of a unit they can't see, or through places they can't see. */
+function mayShow(c, e) {
+  if (e.k !== 'drag') return true;
+  if (!c.known?.has(e.id)) return false;
+  return !visionOn(store.s) || store.s.tokens[e.id]?.owner === c.playerId || eyes(store.s, c.playerId).some((p) => canSee(store.s, p, e));
+}
+
+const TOKEN_OPS = ['addToken', 'updateToken', 'removeToken'];
+const SIGHT_OPS = [...TOKEN_OPS, 'setMap', 'setGrid', 'editWalls', 'setSettings'];
+/**
+ * Translate an op for one player, so hidden or out-of-sight tokens and hidden props never leave the GM's browser.
+ * Runs after the op was applied. A unit coming into view is sent whole, one going out of view is removed.
+ */
+function forPlayer(c, op, d) {
+  const s = store.s, out = [], known = c.known, id = d.id ?? d.token?.id;
+  const sees = new Map(), from = visionOn(s) ? eyes(s, c.playerId) : null;
+  const see = (t) => { if (!sees.has(t.id)) sees.set(t.id, tokenVisible(s, c.playerId, t, from)); return sees.get(t.id); };
+  if (op === 'removeToken') { if (known.delete(id)) out.push([op, d]); }
+  else if (op === 'updateToken') { if (known.has(id) && s.tokens[id] && see(s.tokens[id])) out.push([op, d]); }
+  else if (op === 'setTarget' || op === 'removeTarget') {
+    if (known.has(d.from)) out.push(op === 'removeTarget' || known.has(d.to) ? [op, d] : ['removeTarget', { from: d.from }]); // players only see the old line go
+  } else if (op !== 'addToken') out.push(...forPlayers(op, d));
+  if (!SIGHT_OPS.includes(op)) return out;
+  for (const k of known) if (!s.tokens[k]) known.delete(k);
+  for (const t of Object.values(s.tokens)) {
+    if (see(t) === known.has(t.id)) continue;
+    if (known.delete(t.id)) { out.push(['removeToken', { id: t.id }, true]); continue; }
+    known.add(t.id);
+    out.push(['addToken', { token: t }, true]);
+    for (const [a, b] of targetsOf(s, t.id)) if (known.has(a) && known.has(b)) out.push(['setTarget', { from: a, to: b }, true]);
   }
+  return out;
+}
+
+/** The part that is the same for every player: hidden props. */
+function forPlayers(op, d) {
   if (op === 'addAsset') return []; // sent along with the first visible prop that uses it
   if (op === 'addProp') return d.prop.hidden ? [] : [[op, d]];
   if (op === 'updateProp') {
@@ -65,24 +90,20 @@ function forPlayers(op, d) {
     if (d.patch.hidden === false) return [['addProp', { prop: p }]];
     return p.hidden ? [] : [[op, d]];
   }
-  if (op === 'setTarget' || op === 'removeTarget') {
-    if (store.s.tokens[d.from]?.hidden) return [];
-    if (store.s.tokens[d.to]?.hidden) return [['removeTarget', { from: d.from }]]; // players only see the old line go
-  }
   return [[op, d]];
 }
 
 function broadcast(op, d, by) {
-  for (const [o, dd] of forPlayers(op, d)) {
-    for (const c of net.conns) {
-      if (!c.open || !c.playerId) continue;
+  for (const c of net.conns) {
+    if (!c.open || !c.playerId || !c.known) continue;
+    for (const [o, dd, own] of forPlayer(c, op, d)) { // own: a result of the op, so its author needs it too
       if (o === 'setMap') c.assets = new Set();
       if (o === 'addProp' && !c.assets.has(dd.prop.asset)) {
         const id = dd.prop.asset;
         c.assets.add(id);
         c.send({ t: 'patch', op: 'addAsset', d: { id, asset: store.s.assets[id] }, by });
       }
-      c.send({ t: 'patch', op: o, d: dd, by });
+      c.send({ t: 'patch', op: o, d: dd, by: own ? 'gm' : by });
     }
   }
 }
@@ -139,6 +160,14 @@ function freeCell() {
   return freeCellNear(store.s, Math.floor((m.imgW / 2 - g.originX) / g.cellW), Math.floor((m.imgH / 2 - g.originY) / g.cellH));
 }
 
+/** Players can't move a unit through walls, whatever their browser says. */
+function walkable(op, d) {
+  const s = store.s;
+  if (op !== 'updateToken' || !('col' in d.patch || 'row' in d.patch) || !collides(s)) return true;
+  const t = s.tokens[d.id];
+  return !!route(s, t, d.patch.col ?? t.col, d.patch.row ?? t.row);
+}
+
 function gmReceive(conn, msg) {
   if (!store.s) return;
   switch (msg.t) {
@@ -163,7 +192,7 @@ function gmReceive(conn, msg) {
     }
     case 'intent': {
       const pid = conn.playerId;
-      if (pid && allowed(store.s, pid, msg.op, msg.d)) {
+      if (pid && allowed(store.s, pid, msg.op, msg.d) && walkable(msg.op, msg.d)) {
         applyOp(store.s, msg.op, msg.d);
         broadcast(msg.op, msg.d, pid);
         store.emit(msg.op, msg.d);
@@ -172,7 +201,7 @@ function gmReceive(conn, msg) {
     }
     case 'eph': {
       if (!conn.playerId) return;
-      for (const c of net.conns) if (c !== conn && c.open) c.send({ t: 'eph', e: msg.e, from: conn.playerId });
+      for (const c of net.conns) if (c !== conn && c.open && mayShow(c, msg.e)) c.send({ t: 'eph', e: msg.e, from: conn.playerId });
       net.onEph?.(msg.e, conn.playerId);
       break;
     }

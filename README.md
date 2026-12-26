@@ -41,6 +41,9 @@ What changed in each version is on the [Releases page](https://github.com/Xenowh
 | Move, resize or turn a prop | drag it, drag a corner, or drag the round handle |
 | Prop menu (size, layer, lock, hide) | right-click or long-press a prop |
 | Duplicate | Alt-drag a token or prop, or use its menu |
+| Draw walls, doors and windows (GM) | Walls tool, or menu > Map > Find walls to detect them |
+| Open or close a door (GM) | click its round handle with the Move tool |
+| Hide what players can't see (GM) | menu > Map > Walls and sight |
 | Undo | Ctrl+Z or the toolbar button |
 | Delete | select a token, prop or area, press Delete |
 

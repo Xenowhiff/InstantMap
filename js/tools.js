@@ -4,6 +4,7 @@ import { store, tokenCenter, cellSize } from './state.js';
 import { net } from './net.js';
 import { uid, throttle, clone, toast } from './util.js';
 import { duplicateProp, rememberSize } from './props.js';
+import { collides, route } from './walls/geom.js';
 
 export const tools = {
   tool: 'move',
@@ -211,11 +212,13 @@ function abort() {
   if (op.k === 'shape') view.local.shapeMove = null;
   if (op.k === 'prop') { view.local.prop = null; sendDrag.cancel(); net.eph({ k: 'propEnd', id: op.id }); }
   if (op.k === 'box') view.local.box = null;
+  if (op.k === 'ext') op.cancel();
   op = null; view.dirty = true;
 }
 
 function context(sx, sy, w) {
   if (view.mode !== 'game' || !store.s?.map) return;
+  if (tools.tool === 'walls') return tools.hooks.wallMenu?.(w, sx, sy);
   const t = hitToken(w);
   if (t) return tools.hooks.tokenMenu?.(t, sx, sy);
   const sh = hitShape(w);
@@ -242,6 +245,7 @@ function down(e) {
   if (e.button === 2) { context(sx, sy, w); return; }
   if (view.mode === 'align') { op = tools.hooks.alignDown?.(sx, sy, w) || panOp(sx, sy); return; }
   if (!store.s?.map) { op = panOp(sx, sy); return; }
+  if (tools.hooks.pick) { op = { ...panOp(sx, sy), pick: true }; return; }
   if (e.pointerType === 'touch') {
     clearTimeout(lpTimer);
     lpTimer = setTimeout(() => { if (op && !op.moved) { abort(); context(sx, sy, w); } }, 550);
@@ -255,7 +259,8 @@ function down(e) {
         op = { k: 'prop', how, id: p.id, from: { ...p }, offX: w.x - q.x, offY: w.y - q.y, sx, sy };
         return;
       }
-      const t = hitToken(w);
+      const t = hitToken(w), door = store.isGM && !t && tools.hooks.wallDoor?.(w);
+      if (door) { op = { ...panOp(sx, sy), door }; return; }
       if (t && canMove(t)) {
         const tok = e.altKey && store.isGM ? duplicateToken(t) : t;
         const c = tokenCenter(g, tok);
@@ -302,6 +307,7 @@ function down(e) {
     }
     case 'ping': op = { k: 'ping', x: w.x, y: w.y, sx, sy, t0: performance.now(), id: uid() }; return;
     case 'erase': op = { k: 'erase', sx, sy }; eraseAt(w); return;
+    case 'walls': op = tools.hooks.wallDown?.(w, e, sx, sy) || panOp(sx, sy); return;
   }
 }
 
@@ -357,6 +363,7 @@ function move(e) {
       }
       break;
     case 'erase': eraseAt(w); break;
+    case 'ext': op.move(w, op); break;
     default: tools.hooks.alignMove?.(op, sx, sy, w);
   }
 }
@@ -372,6 +379,8 @@ function up(e) {
   const w = view.toWorld(sx, sy);
   switch (o.k) {
     case 'pan':
+      if (!o.moved && o.pick) { tools.hooks.pick?.(w); break; }
+      if (!o.moved && o.door) { tools.hooks.wallToggle(o.door); break; }
       if (!o.moved) { view.local.aim = null; view.local.selected = o.clickToken && store.isGM ? { kind: 'token', id: o.clickToken } : null; view.dirty = true; }
       break;
     case 'token': {
@@ -380,7 +389,9 @@ function up(e) {
       if (t && !t.hidden) net.eph({ k: 'dragEnd', id: o.id });
       if (t && o.moved) {
         const col = Math.round((d.x - g.originX) / g.cellW - t.size / 2), row = Math.round((d.y - g.originY) / g.cellH - t.size / 2);
-        if (col !== t.col || row !== t.row) store.act('updateToken', { id: t.id, patch: { col, row } });
+        if (col === t.col && row === t.row) { /* back where it was */ }
+        else if (!store.isGM && collides(store.s) && !route(store.s, t, col, row)) toast('There is no way through');
+        else store.act('updateToken', { id: t.id, patch: { col, row } });
       } else if (t) view.local.selected = { kind: 'token', id: t.id };
       view.dirty = true;
       break;
@@ -433,6 +444,7 @@ function up(e) {
       if (!o.laser) { const p = { k: 'ping', x: r1(o.x), y: r1(o.y), color: myColor() }; onEph(p); net.eph(p); }
       break;
     case 'erase': break;
+    case 'ext': o.up(w, o); break;
     default: tools.hooks.alignUp?.(o, w);
   }
 }
@@ -444,11 +456,14 @@ function resizeCursor(corner) {
 }
 
 function hover(sx, sy) {
-  if (view.mode !== 'game' || !store.s?.map || !['move', 'target'].includes(tools.tool)) return;
+  if (view.mode !== 'game' || !store.s?.map || tools.hooks.pick) return;
+  if (tools.tool === 'walls') { tools.hooks.wallHover?.(view.toWorld(sx, sy)); return; }
+  if (!['move', 'target'].includes(tools.tool)) return;
   if (tools.tool === 'target') { if (view.local.aim) aimAt(view.toWorld(sx, sy)); return; }
   const w = view.toWorld(sx, sy), how = store.isGM ? propHandle(w) : null;
   if (how != null) { view.cv.style.cursor = how === 'turn' ? 'alias' : resizeCursor(how); return; }
   const t = hitToken(w);
+  if (!t && store.isGM && tools.hooks.wallDoor?.(w)) { view.cv.style.cursor = 'pointer'; return; }
   view.cv.style.cursor = (t ? canMove(t) : store.isGM && !hitShape(w) && hitProp(w)) ? 'grab' : 'default';
 }
 
@@ -458,12 +473,13 @@ function key(e) {
     e.preventDefault(); store.undoLast(); view.dirty = true; return;
   }
   if (view.mode === 'align') { tools.hooks.alignKey?.(e); return; }
-  if (e.key === 'Escape') { view.local.selected = null; view.local.aim = null; tools.hooks.closeMenus?.(); view.dirty = true; }
+  if (e.key === 'Escape') { tools.hooks.wallCancel?.(); view.local.selected = null; view.local.aim = null; tools.hooks.closeMenus?.(); view.dirty = true; }
   if (e.key === 'Delete' || e.key === 'Backspace') {
     const sel = view.local.selected;
     if (sel?.kind === 'shape') store.act('removeShape', { id: sel.id });
     else if (sel?.kind === 'token' && store.isGM) store.act('removeToken', { id: sel.id });
     else if (sel?.kind === 'prop' && store.isGM) store.act('removeProp', { id: sel.id });
+    else if (sel?.kind === 'wall' && store.isGM) store.act('editWalls', { add: [], remove: [sel.id] });
     view.local.selected = null; view.dirty = true;
   }
 }

@@ -2,6 +2,8 @@
 import { store, tokenCenter, cellSize, cellDistance } from './state.js';
 import { iconPath, STATUS_EMOJI } from './icons.js';
 import { hexA } from './util.js';
+import { route, collides, canSee } from './walls/geom.js';
+import { drawWalls, drawFog } from './walls/draw.js';
 
 const TAU = Math.PI * 2;
 export const CONE_HALF = Math.atan(0.5); // 5e cone: width at the end equals its length
@@ -185,6 +187,7 @@ export const view = {
 
     const lines = this.targetLines(now);
     for (const l of lines) this.drawTargetLine(c, l);
+    drawWalls(c, this, s, drawFog(c, this, s));
 
     const toks = Object.values(s.tokens).sort((a, b) => (a.kind === 'pc') - (b.kind === 'pc'));
     const drag = this.local.drag;
@@ -262,7 +265,7 @@ export const view = {
       const k0 = Math.min(ra, len / 2) / len, k1 = 1 - Math.min(rb, len / 2) / len;
       out.push({
         from, x0: p.x + dx * k0, y0: p.y + dy * k0, x1: p.x + dx * k1, y1: p.y + dy * k1,
-        color: a.color || '#9aa3b5', aiming, text: b ? distLabel(cellDistance(p, q)) : '',
+        color: a.color || '#9aa3b5', aiming, text: b ? distLabel(cellDistance(p, q)) + (canSee(s, p, q) ? '' : ' · blocked') : '',
       });
     };
     for (const [from, to] of Object.entries(s.targets || {})) if (aim?.from !== from) add(from, to, false);
@@ -450,15 +453,18 @@ export const view = {
     const start = tokenCenter(g, { ...t, col: d.startCol, row: d.startRow });
     const col = Math.round((d.x - g.originX) / g.cellW - t.size / 2), row = Math.round((d.y - g.originY) / g.cellH - t.size / 2);
     const snap = tokenCenter(g, { ...t, col, row });
-    const cells = Math.max(Math.abs(col - d.startCol), Math.abs(row - d.startRow));
+    const way = collides(store.s) ? route(store.s, { ...t, col: d.startCol, row: d.startRow }, col, row) : null;
+    const stuck = collides(store.s) && !way, cells = way ? way.dist : Math.max(Math.abs(col - d.startCol), Math.abs(row - d.startRow));
+    const color = stuck ? (store.isGM ? '#ffb020' : '#ff4d6d') : '#00e5ff';
     // snapped target footprint
     c.fillStyle = 'rgba(0,229,255,.14)'; c.strokeStyle = 'rgba(0,229,255,.7)'; c.lineWidth = 1.5 / z;
     c.fillRect(snap.x - (t.size * g.cellW) / 2, snap.y - (t.size * g.cellH) / 2, t.size * g.cellW, t.size * g.cellH);
     c.strokeRect(snap.x - (t.size * g.cellW) / 2, snap.y - (t.size * g.cellH) / 2, t.size * g.cellW, t.size * g.cellH);
-    c.beginPath(); c.moveTo(start.x, start.y); c.lineTo(snap.x, snap.y);
-    c.setLineDash([6 / z, 5 / z]); c.lineWidth = 2 / z; c.strokeStyle = '#00e5ff'; c.stroke(); c.setLineDash([]);
+    c.beginPath();
+    for (const p of way ? way.pts : [start, snap]) c.lineTo(p.x, p.y);
+    c.setLineDash([6 / z, 5 / z]); c.lineWidth = 2 / z; c.strokeStyle = color; c.stroke(); c.setLineDash([]);
     c.save(); c.globalAlpha = 0.9; this.drawToken(c, t, d.x, d.y, g, false); c.restore();
-    this.label(c, distLabel(cells), d.x, d.y - tokenRadius(g, t) - 28 / z, 'top', '#00e5ff');
+    this.label(c, stuck ? (store.isGM ? `${distLabel(cells)} · through a wall` : 'No way through') : distLabel(cells), d.x, d.y - tokenRadius(g, t) - 28 / z, 'top', color);
   },
 
   drawPings(c, now) {

@@ -18,14 +18,14 @@ export function detectWalls({ data, w, h, cell, colors = null, tol = 0, minLen =
   const bestTol = (cs) => (tol ? [tol] : [8, 11, 15]).map((t) => at(cs, t)).sort((a, b) => b.score - a.score)[0];
   if (colors?.length) {
     const r = bestTol(colors.map(rgbToLab));
-    return { segs: r.segs, color: colors[0], tol: r.tol, score: r.score, options: [] };
+    return { segs: r.segs, color: colors[0], tol: r.tol, score: r.score, clear: r.clear, options: [] };
   }
   const cands = palette(lab, w, h).map((c) => ({ c, ...at([c], tol || 11) })).sort((a, b) => b.score - a.score).slice(0, 5);
   if (!tol) for (const i of [0, 1]) if (cands[i]) Object.assign(cands[i], bestTol([cands[i].c]));
   cands.sort((a, b) => b.score - a.score);
   const best = cands[0];
   return {
-    segs: best?.segs || [], color: best ? labToRgb(best.c) : null, tol: best?.tol, score: best?.score || 0,
+    segs: best?.segs || [], color: best ? labToRgb(best.c) : null, tol: best?.tol, score: best?.score || 0, clear: best?.clear || 0,
     options: cands.map(({ c, score, tol: t, stats }) => ({ color: labToRgb(c), score, tol: t, stats })),
   };
 }
@@ -199,8 +199,8 @@ function trace(m0, w, h, cell, minLen, strict) {
   }
   const stats = { area: area / (w * h), mass: massArea / area, len: len / cell, straight: len ? longLen / len : 0, n: segs.length, thick: thickN ? thick / thickN / cell : 0 };
   const share = Math.min(1, stats.area / 0.04) * Math.min(1, Math.max(0, (0.6 - stats.area) / 0.3));
-  const score = stats.straight * share * Math.sqrt(longLen / (w + h));
-  return { segs, score, stats };
+  const clear = stats.straight * share, score = clear * Math.sqrt(longLen / (w + h));
+  return { segs, score, clear, stats };
 }
 
 /** Pixel skeleton → polylines between junctions/ends. Short spurs are pruned. */

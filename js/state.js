@@ -2,12 +2,12 @@
 import { clone } from './util.js';
 
 export function newState(roomId) {
-  return { version: 1, roomId, map: null, tokens: {}, shapes: {}, strokes: {}, targets: {}, props: {}, assets: {}, players: {}, settings: { showEnemyHp: false } };
+  return { version: 1, roomId, map: null, tokens: {}, shapes: {}, strokes: {}, targets: {}, props: {}, assets: {}, walls: {}, players: {}, settings: { showEnemyHp: false } };
 }
 
 /** Bring a state from a file, autosave or older GM up to date, and drop prop images nothing uses any more. */
 export function normalize(s) {
-  s.props ||= {}; s.assets ||= {};
+  s.props ||= {}; s.assets ||= {}; s.walls ||= {};
   const used = new Set(Object.values(s.props).map((p) => p.asset));
   for (const id of Object.keys(s.assets)) if (!used.has(id)) delete s.assets[id];
   return s;
@@ -44,7 +44,7 @@ export function freeCellNear(s, col, row) {
 export function applyOp(s, op, d) {
   switch (op) {
     case 'setMap': {
-      s.map = d.map; s.shapes = {}; s.strokes = {}; s.targets = {}; s.props = {}; s.assets = {};
+      s.map = d.map; s.shapes = {}; s.strokes = {}; s.targets = {}; s.props = {}; s.assets = {}; s.walls = d.walls || {};
       let row = 0;
       for (const id of Object.keys(s.tokens)) {
         const t = s.tokens[id];
@@ -80,6 +80,13 @@ export function applyOp(s, op, d) {
     case 'addProp': s.props[d.prop.id] = d.prop; break;
     case 'updateProp': if (s.props[d.id]) Object.assign(s.props[d.id], d.patch); break;
     case 'removeProp': delete s.props[d.id]; break;
+    case 'editWalls': { // a new object each time: walls/geom.js uses it as a cache key
+      const walls = { ...s.walls };
+      for (const id of d.remove) delete walls[id];
+      for (const w of d.add) walls[w.id] = w;
+      s.walls = walls;
+      break;
+    }
     case 'addShape': s.shapes[d.shape.id] = d.shape; break;
     case 'updateShape': if (s.shapes[d.id]) Object.assign(s.shapes[d.id], d.patch); break;
     case 'removeShape': delete s.shapes[d.id]; break;
@@ -140,6 +147,7 @@ function inverse(s, op, d) {
       return to ? [['setTarget', { from: d.from, to }]] : op === 'setTarget' ? [['removeTarget', { from: d.from }]] : null;
     }
     case 'clearTargets': return Object.entries(s.targets || {}).map(([from, to]) => ['setTarget', { from, to }]);
+    case 'editWalls': return [['editWalls', { remove: d.add.map((w) => w.id), add: d.remove.map((id) => clone(s.walls[id])).filter(Boolean) }]];
     case 'addShape': return [['removeShape', { id: d.shape.id }]];
     case 'removeShape': return s.shapes[d.id] && [['addShape', { shape: clone(s.shapes[d.id]) }]];
     case 'updateShape': return s.shapes[d.id] && [['updateShape', { id: d.id, patch: prev(s.shapes[d.id], d.patch) }]];

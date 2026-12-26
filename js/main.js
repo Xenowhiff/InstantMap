@@ -6,6 +6,8 @@ import { net, hostGame, joinGame } from './net.js';
 import * as ui from './ui.js';
 import { openAlign } from './grid/alignUI.js';
 import { detectGrid } from './grid/run.js';
+import { openFind, wallsFromVtt } from './walls/ui.js';
+import { isVtt, readVtt, VTT_ACCEPT } from './walls/uvtt.js';
 import { prepareImage, toast, uid, lsGet, lsSet, lsDel, pickFile, timeAgo, h } from './util.js';
 import { idbGet, saveFile, readSaveFile, startAutosave, isSaveFile } from './persist.js';
 
@@ -14,6 +16,7 @@ const room = new URLSearchParams(location.hash.slice(1)).get('r');
 
 function boot() {
   if (params.has('selftest')) {
+    if (params.get('selftest') === 'walls') { import('./walls/selftest.js').then((m) => m.run(+params.get('n') || 12)); return; }
     import('./selftest.js').then((m) => m.run(+params.get('n') || 60, +params.get('g') || 20));
     return;
   }
@@ -45,7 +48,8 @@ function hostRoom(fallback) {
 }
 
 const gmHooks = {
-  importMap: () => pickFile('image/*', (f) => importMap(f)),
+  importMap: () => pickFile(`image/*,${VTT_ACCEPT}`, (f) => importMap(f)),
+  importFile: importMap,
   realign,
   save: () => saveFile(store.s, view.snapshot()),
   load: () => pickFile('.png,.json,image/png,application/json', loadSave),
@@ -85,20 +89,23 @@ async function importMap(file) {
   if (await isSaveFile(file)) return loadSave(file);
   ui.busy('Loading map…');
   try {
-    const im = await prepareImage(file);
+    const vtt = isVtt(file) ? await readVtt(file) : null; // brings its own grid and walls
+    const im = await prepareImage(vtt ? vtt.file : file);
     ui.busy('Finding the grid…');
     const name = file.name.replace(/\.[^.]+$/, '');
-    const result = await detectGrid(im.img, file.name);
+    const detect = async () => (vtt ? vttGrid(vtt, im) : detectGrid(im.img, file.name));
+    const result = await detect();
     console.info('[grid]', result);
     ui.busy(null);
     const inGame = !!store.s.map;
     openAlign({
       url: im.url, name, imgW: im.w, imgH: im.h, result,
       scale0: store.s.map?.scale,
-      detect: () => detectGrid(im.img, file.name),
+      detect,
       onDone: (grid, scale) => {
-        store.act('setMap', { map: { image: im.url, name, imgW: im.w, imgH: im.h, grid, scale } });
+        store.act('setMap', { map: { image: im.url, name, imgW: im.w, imgH: im.h, grid, scale }, walls: vtt ? wallsFromVtt(vtt.segs, im.w / vtt.across, im.h / vtt.down) : {} });
         enterGame();
+        if (vtt) toast(`${vtt.segs.length} walls and doors came with this map`, 4500); else openFind();
       },
       onCancel: () => { if (inGame) { view.setMap(store.s.map.image, true); } },
     });
@@ -107,6 +114,11 @@ async function importMap(file) {
     console.error(e);
     toast('Could not read that image');
   }
+}
+
+function vttGrid(v, im) {
+  const best = { originX: 0, originY: 0, cellW: im.w / v.across, cellH: im.h / v.down, method: 'file', confidence: 1, label: 'From the map file' };
+  return { best, options: [best] };
 }
 
 function realign() {

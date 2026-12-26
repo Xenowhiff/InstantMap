@@ -43,5 +43,9 @@ CONTROLS
 - Menu -> Props: drop in images of furniture, cars and so on, then drag them onto the map.
   Drag a prop to move it, a corner to resize it, the round handle to turn it.
   Right-click it to lock, hide or layer it.
+- Walls tool (GM): draw walls, rooms, doors and windows. After you load a new map,
+  "Find walls" suggests some. Click a door's round handle to open or close it.
+- Menu -> Map -> Walls and sight: hide what players can't see
+- Maps saved as .dd2vtt, .uvtt or .df2vtt bring their own walls and doors
 - Target tool: drag from one unit to another to show a line with the distance
-- Bottom toolbar: Move, Draw, Area of effect, Target, Ping (hold = laser), Erase
+- Bottom toolbar: Move, Draw, Area of effect, Target, Ping (hold = laser), Erase, Walls (GM)

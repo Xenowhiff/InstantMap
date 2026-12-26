@@ -6,6 +6,8 @@ import { view } from './view.js';
 import { tools, setTool, nextName, duplicateToken, myColor } from './tools.js';
 import { net } from './net.js';
 import { isSaveFile } from './persist.js';
+import { initWalls, onWallTool, wallsPop, wallsSection, closeFind } from './walls/ui.js';
+import { isVtt, VTT_ACCEPT } from './walls/uvtt.js';
 import { propsTab, propMenu, placePropId, dropProps, droppedFiles } from './props.js';
 
 export const KINDS = { enemy: ['Enemy', '#ff3b5c'], npc: ['NPC', '#ffc233'], ally: ['Ally', '#3ddc84'], neutral: ['Neutral', '#9aa3b5'] };
@@ -68,13 +70,13 @@ export function showStart({ onFile, onLoadSave, resume }) {
   const route = async (files) => {
     const f = files[0];
     if (await isSaveFile(f)) onLoadSave(f);
-    else if (f.type.startsWith('image/') || /\.(png|jpe?g|webp|avif|gif|bmp)$/i.test(f.name)) onFile(f);
+    else if (isVtt(f) || f.type.startsWith('image/') || /\.(png|jpe?g|webp|avif|gif|bmp)$/i.test(f.name)) onFile(f);
     else toast('That file is not an image or an InstantMap save');
   };
   ui().replaceChildren(h('div', { class: 'screen start' },
     h('div', { class: 'brand' }, h('span', { class: 'logo' }, '◢◤'), 'InstantMap'),
     h('p', { class: 'tag' }, 'Drop a battle map. Share a link. Play.'),
-    dropZone({ big: true, title: 'Drop a battle map here', sub: 'or click to choose an image (PNG, JPG, WebP). The grid lines up automatically.', accept: 'image/*,.json', onFiles: route }),
+    dropZone({ big: true, title: 'Drop a battle map here', sub: 'or click to choose an image (PNG, JPG, WebP). The grid lines up automatically.', accept: `image/*,.json,${VTT_ACCEPT}`, onFiles: route }),
     h('div', { class: 'start-links' },
       resume && h('button', { class: 'btn primary', onclick: resume.go }, svg(UI.undo, 18), 'Resume last encounter', h('span', { class: 'dim' }, ` · ${resume.when}`)),
       h('button', { class: 'btn ghost', onclick: () => pickFile('.png,.json,image/png,application/json', onLoadSave) }, svg(UI.folder, 18), 'Load save file'))));
@@ -119,6 +121,7 @@ export function showGame(h_) {
   tools.hooks.closeMenus = closeMenus;
   tools.hooks.onTool = onTool;
   tools.hooks.onDrop = onDrop;
+  if (store.isGM) initWalls();
 
   const status = h('div', { class: 'status panel' }, h('span', { class: 'dot' }), h('span', { class: 'st-text' }), h('span', { class: 'st-map dim' }));
   const toolbar = buildToolbar();
@@ -132,7 +135,7 @@ export function showGame(h_) {
 }
 
 function buildToolbar() {
-  const b = (id, icon, title) => h('button', { class: 'tool', 'data-tool': id, title, onclick: () => (tools.tool === id && (id === 'draw' || id === 'aoe') ? togglePop(id) : setTool(id)) }, svg(icon, 22));
+  const b = (id, icon, title) => h('button', { class: 'tool', 'data-tool': id, title, onclick: () => (tools.tool === id && ['draw', 'aoe', 'walls'].includes(id) ? togglePop(id) : setTool(id)) }, svg(icon, 22));
   return h('div', { class: 'toolbar panel' },
     b('move', UI.move, 'Move tokens / pan the map'),
     b('draw', UI.draw, 'Draw'),
@@ -140,6 +143,7 @@ function buildToolbar() {
     b('target', UI.aim, 'Target: drag from one unit to another to show the distance'),
     b('ping', UI.ping, 'Ping (click) or laser pointer (hold and drag)'),
     b('erase', UI.erase, 'Erase drawings, areas and target lines'),
+    store.isGM && b('walls', UI.wall, 'Walls, doors and windows'),
     h('span', { class: 'sep' }),
     h('button', { class: 'tool', title: 'Undo (Ctrl+Z)', onclick: () => { store.undoLast(); view.dirty = true; } }, svg(UI.undo, 22)));
 }
@@ -147,7 +151,8 @@ function buildToolbar() {
 function onTool(t) {
   if (!hud) return;
   for (const el of hud.toolbar.querySelectorAll('[data-tool]')) el.classList.toggle('on', el.dataset.tool === t);
-  if (t === 'draw' || t === 'aoe' || t === 'target') showPop(t); else hud.pop.classList.add('hidden');
+  if (store.isGM) onWallTool(t === 'walls');
+  if (['draw', 'aoe', 'target', 'walls'].includes(t)) showPop(t); else hud.pop.classList.add('hidden');
 }
 function togglePop(t) { if (hud.pop.classList.contains('hidden')) showPop(t); else hud.pop.classList.add('hidden'); }
 function showPop(t) {
@@ -160,6 +165,8 @@ function showPop(t) {
       }, c ? '' : '★'))),
       h('div', { class: 'seg' }, [0, 1, 2].map((i) => h('button', { class: tools.drawWidth === i ? 'on' : '', title: ['Thin', 'Medium', 'Thick'][i], onclick: () => { tools.drawWidth = i; showPop('draw'); } },
         h('span', { class: 'wdot', style: { width: `${4 + i * 5}px`, height: `${4 + i * 5}px` } })))));
+  } else if (t === 'walls') {
+    pop.replaceChildren(...wallsPop(() => showPop('walls')));
   } else if (t === 'target') {
     pop.replaceChildren(h('div', { class: 'pop-hint' }, 'Drag from one unit to another, or click one and then the other.'));
   } else {
@@ -191,6 +198,7 @@ export function onStateChange(kind, d) {
     if (hud.drawer.classList.contains('open') && hud.tab === 'players') renderDrawer();
   }
   if (((kind === 'removeToken' || kind === 'removeProp') && openMenuFor === d?.id) || kind === 'reset' || kind === 'setMap') closeMenus();
+  if (store.isGM && (kind === 'reset' || kind === 'setMap')) closeFind();
   if (kind === 'reset' && hud.drawer.classList.contains('open')) renderDrawer();
 }
 
@@ -280,6 +288,7 @@ function onDrop(e, w) {
   const asProps = store.isGM && hud.tab === 'props' && hud.drawer.classList.contains('open');
   const files = [...e.dataTransfer.files];
   if (!files.length) return;
+  if (isVtt(files[0])) { if (store.isGM) hooks.importFile?.(files[0]); return; }
   if (files.some((f) => /\.json$/i.test(f.name))) { if (store.isGM) hooks.loadFile?.(files.find((f) => /\.json$/i.test(f.name))); return; }
   if (asProps) {
     const all = droppedFiles(e.dataTransfer); // must be read before anything async
@@ -297,7 +306,7 @@ function mapTab() {
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn', onclick: () => hooks.importMap() }, svg(UI.upload, 16), 'New map'),
       h('button', { class: 'btn', onclick: () => { toggleDrawer(false); hooks.realign(); } }, svg(UI.grid, 16), 'Re-align grid')),
-    h('p', { class: 'hint' }, 'A new map keeps player tokens and clears enemies, props, drawings and areas.'),
+    h('p', { class: 'hint' }, 'A new map keeps player tokens and clears enemies, props, walls, drawings and areas.'),
     h('div', { class: 'al-label' }, 'Grid overlay'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: g.visible, onchange: (e) => gv({ visible: e.target.checked }) }), 'Show grid lines'),
     h('div', { class: 'row' }, h('span', { class: 'dim' }, 'Opacity'),
@@ -308,6 +317,7 @@ function mapTab() {
       h('input', { type: 'number', class: 'num', value: sc.perCell, min: '0.1', step: '0.5', onchange: (e) => store.act('setScale', { scale: { ...sc, perCell: +e.target.value || 5 } }) }),
       h('select', { onchange: (e) => store.act('setScale', { scale: { ...store.s.map.scale, unit: e.target.value } }) },
         ['ft', 'm', 'yd', 'mi', 'km'].map((u) => h('option', { value: u, selected: u === sc.unit }, u)))),
+    ...wallsSection(renderDrawer, () => toggleDrawer(false)),
   ];
 }
 
