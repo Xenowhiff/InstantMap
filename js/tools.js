@@ -216,6 +216,16 @@ function abort() {
   op = null; view.dirty = true;
 }
 
+/** Another scene is on screen: let go of anything that was going on in the old one. */
+export function dropInput() {
+  abort();
+  tools.hooks.wallCancel?.();
+  for (const k of Object.keys(view.local)) view.local[k] = null;
+  view.eph.pings = [];
+  for (const k of ['lasers', 'ghosts', 'live', 'props']) view.eph[k].clear();
+  view.dirty = true;
+}
+
 function context(sx, sy, w) {
   if (view.mode !== 'game' || !store.s?.map) return;
   if (tools.tool === 'walls') return tools.hooks.wallMenu?.(w, sx, sy);

@@ -1,13 +1,14 @@
 // DOM UI: start/join screens, toolbar, GM drawer, token & shape menus, status pill.
 import { h, $, uid, toast, tokenImage, pickFile, clamp } from './util.js';
 import { UI, TOKEN_ICONS, STATUSES, svg } from './icons.js';
-import { store, cellAt, freeCellNear } from './state.js';
+import { store, cellAt, freeCellNear, sceneName } from './state.js';
 import { view } from './view.js';
 import { tools, setTool, nextName, duplicateToken, myColor } from './tools.js';
 import { net } from './net.js';
 import { isSaveFile } from './persist.js';
 import { initWalls, onWallTool, wallsPop, wallsSection, closeFind } from './walls/ui.js';
 import { isVtt, VTT_ACCEPT } from './walls/uvtt.js';
+import { scenesTab, sceneBar, follows } from './scenes.js';
 import { propsTab, propMenu, placePropId, dropProps, droppedFiles } from './props.js';
 
 export const KINDS = { enemy: ['Enemy', '#ff3b5c'], npc: ['NPC', '#ffc233'], ally: ['Ally', '#3ddc84'], neutral: ['Neutral', '#9aa3b5'] };
@@ -40,6 +41,22 @@ function showLinkDialog(link) {
       h('button', { class: 'btn ghost', onclick: close }, 'Close')));
   document.body.append(wrap);
   input.focus();
+}
+
+/** Ask a question with buttons: [[value, label, class]]. Resolves to the value, or null when closed. */
+export function choose(title, text, options) {
+  return new Promise((res) => {
+    const done = (v) => { wrap.remove(); removeEventListener('keydown', esc); res(v); };
+    const esc = (e) => { if (e.key === 'Escape') done(null); };
+    const wrap = h('div', { class: 'ask', onclick: (e) => e.target === wrap && done(null) },
+      h('div', { class: 'panel card' },
+        h('h3', { style: { margin: 0 } }, title), h('p', { class: 'hint' }, text),
+        options.map(([v, label, cls = 'primary']) => h('button', { class: `btn ${cls}`, onclick: () => done(v) }, label)),
+        h('button', { class: 'btn ghost', onclick: () => done(null) }, 'Cancel')));
+    addEventListener('keydown', esc);
+    document.body.append(wrap);
+    wrap.querySelector('button').focus();
+  });
 }
 
 // ---------------- busy overlay ----------------
@@ -127,11 +144,19 @@ export function showGame(h_) {
   const toolbar = buildToolbar();
   const menuBtn = h('button', { class: 'icon-btn panel corner', title: store.isGM ? 'GM tools' : 'Menu', onclick: () => toggleDrawer() }, svg(UI.menu, 22));
   const drawer = h('div', { class: 'drawer panel' });
-  const pop = h('div', { class: 'pop panel hidden' });
-  ui().replaceChildren(h('div', { id: 'hud' }, status, menuBtn, toolbar, pop, drawer));
-  hud = { status, toolbar, drawer, pop, tab: store.isGM ? 'tokens' : 'me' };
+  const pop = h('div', { class: 'pop panel hidden' }), bar = h('div', { class: 'scene-bar panel hidden' });
+  ui().replaceChildren(h('div', { id: 'hud' }, status, menuBtn, bar, toolbar, pop, drawer));
+  hud = { status, toolbar, drawer, pop, bar, tab: store.isGM ? 'tokens' : 'me' };
   onTool(tools.tool);
   setStatus(net.status);
+  drawBar();
+}
+
+/** GM: a reminder that the scene on screen is not the one the players are in. */
+function drawBar() {
+  const parts = store.isGM && store.s !== store.live ? sceneBar() : null;
+  hud.bar.classList.toggle('hidden', !parts);
+  hud.bar.replaceChildren(...(parts || []));
 }
 
 function buildToolbar() {
@@ -187,12 +212,14 @@ export function setStatus(st) {
   const online = Object.values(store.s?.players || {}).filter((p) => p.online).length;
   hud.status.className = `status panel ${cls}`;
   hud.status.querySelector('.st-text').textContent = store.isGM && st === 'live' ? `Live · ${online} player${online === 1 ? '' : 's'}` : txt;
-  hud.status.querySelector('.st-map').textContent = store.s?.map?.name ? ` · ${store.s.map.name}` : '';
+  hud.status.querySelector('.st-map').textContent = store.s?.map ? ` · ${sceneName(store.s)}` : '';
 }
 
 /** Called by main on every state change. */
-export function onStateChange(kind, d) {
+export function onStateChange(kind, d, s = store.s) {
   if (!hud) return;
+  if (['reset', 'setMap', 'scene'].includes(kind)) { drawBar(); setStatus(net.status); }
+  if (kind === 'setMap' && s !== store.s) return;
   if (kind === 'setPlayer' || kind === 'removePlayer' || kind === 'reset') {
     setStatus(net.status);
     if (hud.drawer.classList.contains('open') && hud.tab === 'players') renderDrawer();
@@ -209,11 +236,13 @@ function toggleDrawer(force) {
   if (open) renderDrawer();
 }
 
+export const closeDrawer = () => { if (hud) toggleDrawer(false); };
+
 function renderDrawer() {
   const tabs = store.isGM
-    ? [['tokens', 'Tokens', UI.token], ['props', 'Props', UI.prop], ['map', 'Map', UI.map], ['players', 'Players', UI.users], ['game', 'Game', UI.save]]
+    ? [['tokens', 'Tokens', UI.token], ['props', 'Props', UI.prop], ['map', 'Map', UI.map], ['scenes', 'Scenes', UI.scenes], ['players', 'Players', UI.users], ['game', 'Game', UI.save]]
     : [['me', 'Me', UI.token]];
-  const body = { tokens: tokensTab, props: () => propsTab(refreshProps), map: mapTab, players: playersTab, game: gameTab, me: meTab }[hud.tab]();
+  const body = { tokens: tokensTab, props: () => propsTab(refreshProps), map: mapTab, scenes: () => scenesTab(renderDrawer, hooks), players: playersTab, game: gameTab, me: meTab }[hud.tab]();
   hud.drawer.replaceChildren(
     h('div', { class: 'dr-head' },
       h('div', { class: 'tabs' }, tabs.map(([k, label, icon]) => h('button', { class: hud.tab === k ? 'on' : '', onclick: () => { hud.tab = k; renderDrawer(); } }, svg(icon, 16), label))),
@@ -288,7 +317,7 @@ function onDrop(e, w) {
   const asProps = store.isGM && hud.tab === 'props' && hud.drawer.classList.contains('open');
   const files = [...e.dataTransfer.files];
   if (!files.length) return;
-  if (isVtt(files[0])) { if (store.isGM) hooks.importFile?.(files[0]); return; }
+  if (isVtt(files[0]) || (store.isGM && hud.tab === 'scenes' && hud.drawer.classList.contains('open') && !/\.json$/i.test(files[0].name))) { if (store.isGM) hooks.addScene?.(files[0]); return; }
   if (files.some((f) => /\.json$/i.test(f.name))) { if (store.isGM) hooks.loadFile?.(files.find((f) => /\.json$/i.test(f.name))); return; }
   if (asProps) {
     const all = droppedFiles(e.dataTransfer); // must be read before anything async
@@ -304,9 +333,9 @@ function mapTab() {
   const gv = (patch) => { store.act('setGridView', { patch }); view.dirty = true; };
   return [
     h('div', { class: 'row wrap' },
-      h('button', { class: 'btn', onclick: () => hooks.importMap() }, svg(UI.upload, 16), 'New map'),
+      h('button', { class: 'btn', onclick: () => hooks.replaceMap() }, svg(UI.upload, 16), 'Replace map'),
       h('button', { class: 'btn', onclick: () => { toggleDrawer(false); hooks.realign(); } }, svg(UI.grid, 16), 'Re-align grid')),
-    h('p', { class: 'hint' }, 'A new map keeps player tokens and clears enemies, props, walls, drawings and areas.'),
+    h('p', { class: 'hint' }, 'Replacing the map keeps player tokens and clears this scene\'s enemies, props, walls, drawings and areas. To add another map, use Scenes.'),
     h('div', { class: 'al-label' }, 'Grid overlay'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: g.visible, onchange: (e) => gv({ visible: e.target.checked }) }), 'Show grid lines'),
     h('div', { class: 'row' }, h('span', { class: 'dim' }, 'Opacity'),
@@ -329,7 +358,7 @@ function playersTab() {
     h('p', { class: 'hint' }, 'This is your permanent link. It stays the same every session in this browser.'),
     ps.length ? h('div', { class: 'plist' }, ps.map(([id, p]) => h('div', { class: 'prow' },
       h('span', { class: `dot ${p.online ? 'ok' : ''}` }), h('span', { class: 'kdot', style: { background: p.color } }), h('span', { class: 'grow' }, p.name),
-      h('button', { class: 'btn small ghost', title: 'Find their token', onclick: () => { const t = store.s.tokens[p.tokenId]; if (t) { const c = tokenCenterOf(t); view.lookAt(c.x, c.y, Math.max(view.cam.z, 0.6)); } } }, 'Find'),
+      h('button', { class: 'btn small ghost', title: 'Find their token', onclick: () => { const t = store.s.tokens[p.tokenId]; if (!t && store.s !== store.live) toast(`Players are in "${sceneName(store.live)}"`); if (t) { const c = tokenCenterOf(t); view.lookAt(c.x, c.y, Math.max(view.cam.z, 0.6)); } } }, 'Find'),
       h('button', { class: 'btn small danger', onclick: () => { if (confirm(`Remove ${p.name} from the game?`)) { net.kick(id); renderDrawer(); } } }, 'Kick'))))
       : h('p', { class: 'hint' }, 'No players yet. Send them the invite link. They join in their browser, no account needed.'),
   ];
@@ -341,7 +370,7 @@ function gameTab() {
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn', onclick: () => hooks.save() }, svg(UI.save, 16), 'Save to file'),
       h('button', { class: 'btn', onclick: () => hooks.load() }, svg(UI.folder, 16), 'Load file')),
-    h('p', { class: 'hint' }, 'Saves are PNG pictures of the map with the whole encounter stored inside. Drop one onto InstantMap to restore it. Your game also autosaves in this browser.'),
+    h('p', { class: 'hint' }, 'Saves are PNG pictures of the map with the whole encounter stored inside. Every scene is in there too. Drop one onto InstantMap to restore it, or to add it to this game. Your game also autosaves in this browser.'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: store.s.settings.showEnemyHp, onchange: (e) => { store.act('setSettings', { patch: { showEnemyHp: e.target.checked } }); view.dirty = true; } }), 'Players can see enemy HP bars'),
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn danger', onclick: () => store.act('clearStrokes', {}) }, svg(UI.erase, 16), 'Clear drawings'),
@@ -436,6 +465,7 @@ function tokenMenu(t, sx, sy) {
         const cur = store.s.tokens[t.id]?.controllers || [];
         upd({ controllers: e.target.checked ? [...new Set([...cur, id])] : cur.filter((x) => x !== id) });
       } }), h('span', { class: 'kdot', style: { background: p.color } }), p.name))),
+    gm && !t.owner && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: follows(t), onchange: (e) => upd({ follow: e.target.checked }) }), 'Goes along when players change scene'),
     store.s.targets?.[t.id] && h('button', { class: 'btn small', onclick: () => { store.act('removeTarget', { from: t.id }); closeMenus(); } }, svg(UI.aim, 14), 'Clear target'),
     gm && h('div', { class: 'm-actions' },
       h('button', { class: 'btn small', onclick: () => { upd({ hidden: !store.s.tokens[t.id].hidden }); closeMenus(); } }, svg(UI.eyeOff, 14), t.hidden ? 'Reveal' : 'Hide'),

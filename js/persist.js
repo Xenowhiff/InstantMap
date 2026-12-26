@@ -1,6 +1,6 @@
 // Save/load encounter files and autosave the GM's game to IndexedDB.
-import { store } from './state.js';
-import { debounce } from './util.js';
+import { store, pack, sceneOnly } from './state.js';
+import { debounce, toast } from './util.js';
 
 const DB = 'instantmap', ST = 'kv';
 let dbp = null;
@@ -97,7 +97,8 @@ function download(blob, filename) {
 }
 
 /** Save as a PNG preview with the encounter embedded; plain JSON if no preview canvas. */
-export async function saveFile(state, preview) {
+export async function saveFile(preview) {
+  const state = pack(store.scenes, store.live);
   const name = (state.map?.name || 'encounter').replace(/[^\w-]+/g, '_').slice(0, 40);
   const date = new Date().toISOString().slice(0, 10);
   const json = JSON.stringify(state);
@@ -121,10 +122,46 @@ export async function readSaveFile(file) {
   return s;
 }
 
-let started = false;
+// ---- autosave ----
+// 'autosave' holds the live scene plus the list of scenes. Every other scene has its own entry, 'scene:<id>', written
+// only when it changed, so a game with many big maps doesn't get stored all over again on every move.
+const SCENE = 'scene:';
+
+/** { state, at } of the last game in this browser, or null. */
+export async function loadAutosave() {
+  const saved = await idbGet('autosave');
+  if (saved?.state?.scenes) {
+    const others = new Map((await idbAll(SCENE)).map((s) => [s.sceneId, s]));
+    saved.state.scenes = saved.state.scenes.map((e) => others.get(e.sceneId) || e);
+  }
+  return saved;
+}
+
+async function autosave() {
+  const live = store.live;
+  if (!live?.map) return;
+  const others = store.scenes.filter((s) => s !== live), changed = others.filter((s) => store.unsaved.has(s)), keep = new Set(others.map((s) => SCENE + s.sceneId));
+  store.unsaved.clear();
+  const d = await db();
+  await new Promise((res, rej) => { // all or nothing, so a scene can't go missing halfway
+    const t = d.transaction(ST, 'readwrite'), st = t.objectStore(ST);
+    t.oncomplete = res; t.onabort = () => rej(t.error);
+    st.put({ state: { ...live, scenes: store.scenes.map((s) => ({ sceneId: s.sceneId })) }, at: Date.now() }, 'autosave');
+    for (const s of changed) st.put(sceneOnly(s), SCENE + s.sceneId);
+    st.getAllKeys(IDBKeyRange.bound(SCENE, SCENE + '\uffff')).onsuccess = (e) => { for (const k of e.target.result) if (!keep.has(k)) st.delete(k); };
+  }).catch((e) => {
+    for (const s of changed) store.unsaved.add(s);
+    throw e;
+  });
+}
+
+let started = false, warned = false;
 export function startAutosave() {
   if (started) return;
   started = true;
-  const save = debounce(() => { if (store.s?.map) idbSet('autosave', { state: store.s, at: Date.now() }); }, 2000);
-  store.on(save);
+  store.on(debounce(() => autosave().catch((e) => {
+    console.warn('autosave failed', e);
+    if (!warned) toast('Your browser could not autosave this game. Use menu > Game > Save to file.', 8000);
+    warned = true;
+  }), 2000));
 }

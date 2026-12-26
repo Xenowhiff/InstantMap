@@ -1,8 +1,10 @@
 // Shared game state, the operations that change it, permissions and undo.
-import { clone } from './util.js';
+import { clone, uid } from './util.js';
 
+// One state object is one scene: a map with everything on it. A game can have several (GM only, in store.scenes).
+// They all share the same `players` and `settings` objects. Players are only ever sent the live scene.
 export function newState(roomId) {
-  return { version: 1, roomId, map: null, tokens: {}, shapes: {}, strokes: {}, targets: {}, props: {}, assets: {}, walls: {}, players: {}, settings: { showEnemyHp: false } };
+  return { version: 1, roomId, sceneId: uid(), map: null, tokens: {}, shapes: {}, strokes: {}, targets: {}, props: {}, assets: {}, walls: {}, players: {}, settings: { showEnemyHp: false } };
 }
 
 /** Bring a state from a file, autosave or older GM up to date, and drop prop images nothing uses any more. */
@@ -11,6 +13,30 @@ export function normalize(s) {
   const used = new Set(Object.values(s.props).map((p) => p.asset));
   for (const id of Object.keys(s.assets)) if (!used.has(id)) delete s.assets[id];
   return s;
+}
+
+export const sceneName = (s) => s.sceneName || s.map?.name || 'Scene';
+
+/** A scene without the parts all scenes share. */
+export function sceneOnly(s) {
+  const { version, roomId, players, settings, ...own } = s;
+  return own;
+}
+/**
+ * The whole game as one object for save files: the live scene on top, exactly like a save from before scenes, and the
+ * others in `scenes` (where the live one is only a { sceneId } that marks its place).
+ */
+export function pack(scenes, live) {
+  return scenes.length > 1 ? { ...live, scenes: scenes.map((s) => (s === live ? { sceneId: s.sceneId } : sceneOnly(s))) } : live;
+}
+/** Every scene in a saved game or in the state a player was sent. The live one is the one with the same sceneId as `state`. */
+export function unpack(state) {
+  const { scenes = [], ...live } = state;
+  normalize(live);
+  const all = scenes.filter((e) => e.sceneId === live.sceneId || e.map)
+    .map((e) => (e.sceneId === live.sceneId ? live : normalize({ ...newState(live.roomId), ...e, players: live.players, settings: live.settings })));
+  if (!all.includes(live)) all.unshift(live);
+  return { live, all };
 }
 
 export function tokenCenter(g, t) {
@@ -45,6 +71,7 @@ export function applyOp(s, op, d) {
   switch (op) {
     case 'setMap': {
       s.map = d.map; s.shapes = {}; s.strokes = {}; s.targets = {}; s.props = {}; s.assets = {}; s.walls = d.walls || {};
+      delete s.start; delete s.party;
       let row = 0;
       for (const id of Object.keys(s.tokens)) {
         const t = s.tokens[id];
@@ -164,22 +191,45 @@ function inverse(s, op, d) {
 }
 
 export const store = {
-  s: null,
+  s: null,      // the scene on this screen
+  scenes: [],   // GM: every scene, in list order. Player: just the one they were sent.
+  live: null,   // the scene the players are in. The GM can look at another one.
+  unsaved: new Set(), // scenes changed since the last autosave
   me: 'gm',
   isGM: true,
-  undo: [],
+  undos: new Map(), // sceneId -> list of undo steps
   subs: new Set(),
   net: null, // set by net.js: { local(op, d) }
-  set(state) { this.s = normalize(state); this.undo = []; this.emit('reset'); },
+  get undo() {
+    const id = this.s?.sceneId;
+    if (!this.undos.has(id)) this.undos.set(id, []);
+    return this.undos.get(id);
+  },
+  /** Replace the whole game. */
+  set(state) {
+    if (this.isGM) state.sceneId ||= uid(); // saves from before scenes
+    const { live, all } = unpack(state);
+    this.s = this.live = live; this.scenes = all; this.unsaved = new Set(all);
+    this.undos.clear(); this.emit('reset');
+  },
+  /** Player: the GM sent everything again. Returns true if it is another scene than before. */
+  sync(state) {
+    if (state.sceneId !== this.s?.sceneId) { this.set(state); return true; }
+    this.s = this.live = normalize(state); this.scenes = [this.s]; this.emit('reset');
+    return false;
+  },
+  /** GM: look at another scene. The players stay where they are. */
+  look(scene) { this.s = scene; this.emit('reset'); },
   on(fn) { this.subs.add(fn); return () => this.subs.delete(fn); },
-  emit(kind, d) { for (const f of this.subs) f(kind, d); },
+  /** `s` is the scene that changed, which may not be the one on screen. */
+  emit(kind, d, s = this.s) { this.unsaved.add(s); for (const f of this.subs) f(kind, d, s); },
   /** Perform a local action: permission check, undo record, apply, network. */
   act(op, d, { undo = true } = {}) {
     if (!this.s || !allowed(this.s, this.me, op, d)) return false;
     const inv = undo ? inverse(this.s, op, d) : null;
     applyOp(this.s, op, d);
     if (inv?.length) { this.undo.push(inv); if (this.undo.length > 200) this.undo.shift(); }
-    if (op === 'setMap') this.undo = [];
+    if (op === 'setMap') this.undos.delete(this.s.sceneId);
     this.net?.local(op, d);
     this.emit(op, d);
     return true;

@@ -1,7 +1,7 @@
 // Boot: decide GM vs player, wire modules together.
 import { store, newState } from './state.js';
 import { view } from './view.js';
-import { initInput, onEph, setTool } from './tools.js';
+import { initInput, onEph, setTool, dropInput } from './tools.js';
 import { net, hostGame, joinGame } from './net.js';
 import * as ui from './ui.js';
 import { openAlign } from './grid/alignUI.js';
@@ -9,7 +9,8 @@ import { detectGrid } from './grid/run.js';
 import { openFind, wallsFromVtt } from './walls/ui.js';
 import { isVtt, readVtt, VTT_ACCEPT } from './walls/uvtt.js';
 import { prepareImage, toast, uid, lsGet, lsSet, lsDel, pickFile, timeAgo, h } from './util.js';
-import { idbGet, saveFile, readSaveFile, startAutosave, isSaveFile } from './persist.js';
+import { loadAutosave, saveFile, readSaveFile, startAutosave, isSaveFile } from './persist.js';
+import { addScene, addSaved } from './scenes.js';
 
 const params = new URLSearchParams(location.search);
 const room = new URLSearchParams(location.hash.slice(1)).get('r');
@@ -24,10 +25,12 @@ function boot() {
   initInput(view.cv);
   net.onEph = onEph;
   net.onStatus = (st) => ui.setStatus(st);
-  store.on((kind, d) => {
+  let shown = null; // scene on screen
+  store.on((kind, d, s) => {
     view.dirty = true;
+    if (kind === 'reset' && shown !== store.s.sceneId) { shown = store.s.sceneId; dropInput(); }
     if ((kind === 'reset' || kind === 'setMap') && view.mode === 'game') view.setMap(store.s?.map?.image || null, true);
-    ui.onStateChange(kind, d);
+    ui.onStateChange(kind, d, s);
   });
   if (typeof Peer === 'undefined') {
     ui.showMessage('Could not load the networking library', 'Check your internet connection and reload the page.');
@@ -48,10 +51,10 @@ function hostRoom(fallback) {
 }
 
 const gmHooks = {
-  importMap: () => pickFile(`image/*,${VTT_ACCEPT}`, (f) => importMap(f)),
-  importFile: importMap,
+  replaceMap: () => pickFile(`image/*,${VTT_ACCEPT}`, (f) => importMap(f, true)),
+  addScene: (f) => importMap(f),
   realign,
-  save: () => saveFile(store.s, view.snapshot()),
+  save: () => saveFile(view.snapshot()),
   load: () => pickFile('.png,.json,image/png,application/json', loadSave),
   loadFile: loadSave,
 };
@@ -59,16 +62,25 @@ const gmHooks = {
 async function startGM() {
   store.isGM = true; store.me = 'gm';
   if (room) history.replaceState(null, '', location.pathname + location.search); // opened their own invite link
-  const saved = await idbGet('autosave');
+  const saved = await loadAutosave();
   store.set(newState(hostRoom(saved?.state?.roomId))); // first run after 0.1: keep the room players already know
   showStart(saved);
 }
 
 function showStart(saved) {
+  const n = saved?.state?.map ? saved.state.scenes?.length || 1 : 0;
+  const resume = () => { for (const p of Object.values(saved.state.players)) p.online = false; saved.state.roomId = store.s.roomId; store.set(saved.state); enterGame(); };
+  /** A new game takes the place of the last one. Ask first when that would throw away prepared scenes. */
+  const start = (go) => async (f) => {
+    const how = n < 2 ? 'new' : await ui.choose('Keep your last game?', `Your last game has ${n} scenes. You can add this to it, or start a new game without them.`,
+      [['add', 'Add it to my last game'], ['new', `Start new and delete the ${n} scenes`, 'danger']]);
+    if (how === 'add') resume();
+    if (how) go(f, how);
+  };
   ui.showStart({
-    onFile: (f) => importMap(f),
-    onLoadSave: loadSave,
-    resume: saved?.state?.map ? { when: timeAgo(saved.at), go: () => { for (const p of Object.values(saved.state.players)) p.online = false; saved.state.roomId = store.s.roomId; store.set(saved.state); enterGame(); } } : null,
+    onFile: start((f) => importMap(f)),
+    onLoadSave: start((f, how) => loadSave(f, how)),
+    resume: n ? { when: `${n > 1 ? `${n} scenes · ` : ''}${timeAgo(saved.at)}`, go: resume } : null,
   });
 }
 
@@ -85,7 +97,8 @@ function enterGame() {
   }
 }
 
-async function importMap(file) {
+/** Load a map as a new scene, or in place of the map on screen. The first map of a game is its first scene. */
+async function importMap(file, replace = false) {
   if (await isSaveFile(file)) return loadSave(file);
   ui.busy('Loading map…');
   try {
@@ -103,8 +116,8 @@ async function importMap(file) {
       scale0: store.s.map?.scale,
       detect,
       onDone: (grid, scale) => {
-        store.act('setMap', { map: { image: im.url, name, imgW: im.w, imgH: im.h, grid, scale }, walls: vtt ? wallsFromVtt(vtt.segs, im.w / vtt.across, im.h / vtt.down) : {} });
-        enterGame();
+        const d = { map: { image: im.url, name, imgW: im.w, imgH: im.h, grid, scale }, walls: vtt ? wallsFromVtt(vtt.segs, im.w / vtt.across, im.h / vtt.down) : {} };
+        if (inGame && !replace) { addScene(d); ui.closeDrawer(); } else { store.act('setMap', d); enterGame(); }
         if (vtt) toast(`${vtt.segs.length} walls and doors came with this map`, 4500); else openFind();
       },
       onCancel: () => { if (inGame) { view.setMap(store.s.map.image, true); } },
@@ -132,9 +145,20 @@ function realign() {
   });
 }
 
-async function loadSave(file) {
+/** `how`: 'add' puts the scenes of the file into the current game, 'new' replaces the game. Asks if not given. */
+async function loadSave(file, how = null) {
   try {
     const s = await readSaveFile(file);
+    if (hosting) {
+      how = how || await ui.choose('Open this save', `Add it to this game to use it as another scene, or replace this game${store.scenes.length > 1 ? ` and all its ${store.scenes.length} scenes` : ''}.`,
+        [['add', 'Add to this game'], ['new', 'Replace this game', 'danger']]);
+      if (!how) return;
+      if (how === 'add') {
+        const n = addSaved(s);
+        toast(!n ? 'That save has no map' : n === 1 ? 'Added as a new scene' : `Added ${n} scenes`);
+        return;
+      }
+    }
     s.roomId = store.s.roomId; // the link belongs to this host, not to the save file
     if (hosting) {
       for (const [id, p] of Object.entries(store.s.players)) if (p.online && s.players[id]) s.players[id].online = true;
@@ -167,6 +191,7 @@ function startPlayer(roomId) {
     view.setMap(store.s.map?.image || null, true);
     ui.setStatus(net.status);
   };
+  net.onScene = () => toast('The GM moved you to a new map');
   net.onKicked = () => { lsDel(key); net.peer?.destroy(); ui.showMessage('The GM removed you from the game', null); };
 
   const go = (ident) => {

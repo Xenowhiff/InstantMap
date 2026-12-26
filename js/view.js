@@ -188,6 +188,7 @@ export const view = {
     const lines = this.targetLines(now);
     for (const l of lines) this.drawTargetLine(c, l);
     drawWalls(c, this, s, drawFog(c, this, s));
+    if (store.isGM && s !== store.live && s.start) this.drawStart(c, s.start);
 
     const toks = Object.values(s.tokens).sort((a, b) => (a.kind === 'pc') - (b.kind === 'pc'));
     const drag = this.local.drag;
@@ -204,6 +205,15 @@ export const view = {
     for (const l of lines) if (l.text) this.label(c, l.text, l.x0 + (l.x1 - l.x0) * 0.62, l.y0 + (l.y1 - l.y0) * 0.62, 'middle', l.color);
 
     this.drawPings(c, now);
+  },
+
+  /** Where players will arrive in a scene that is being prepared. */
+  drawStart(c, p) {
+    const z = this.cam.z;
+    c.beginPath(); c.arc(p.x, p.y, 11 / z, 0, TAU);
+    c.fillStyle = 'rgba(61,220,132,.3)'; c.fill();
+    c.lineWidth = 3 / z; c.strokeStyle = '#3ddc84'; c.stroke();
+    this.label(c, 'Players arrive here', p.x, p.y + 17 / z, 'top', '#3ddc84');
   },
 
   /** A prop as it looks right now, including a move or resize in progress here or at the GM's. */

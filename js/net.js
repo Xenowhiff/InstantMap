@@ -1,25 +1,30 @@
 // Peer-to-peer networking (PeerJS). The GM's browser is the host and the source of truth.
-import { store, applyOp, allowed, freeCellNear, targetsOf, normalize } from './state.js';
+import { store, applyOp, allowed, targetsOf, normalize } from './state.js';
 import { uid } from './util.js';
+import { arrival } from './scenes.js';
 import { tokenVisible, visionOn, eyes, canSee, collides, route } from './walls/geom.js';
 
 const PREFIX = 'instantmap-';
 const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
 
+const SHARED_OPS = ['setPlayer', 'removePlayer', 'setSettings']; // the same in every scene
+/** GM: is the scene on screen the one the players are in? What happens in the others stays in this browser. */
+const onAir = () => store.s === store.live;
+
 export const net = {
   role: null, peer: null, conns: new Set(), host: null,
-  onEph: null, onStatus: null, onWelcome: null, onKicked: null,
+  onEph: null, onStatus: null, onWelcome: null, onKicked: null, onScene: null,
   status: 'offline',
   local(op, d) {
-    if (this.role === 'gm') broadcast(op, d, 'gm');
-    else if (this.host?.open) this.host.send({ t: 'intent', op, d });
+    if (this.role === 'gm') { if (onAir() || SHARED_OPS.includes(op)) broadcast(op, d, 'gm'); }
+    else if (this.host?.open) this.host.send({ t: 'intent', op, d, scene: store.s.sceneId });
   },
   eph(e) {
-    if (this.role === 'gm') { for (const c of this.conns) if (c.open && mayShow(c, e)) c.send({ t: 'eph', e, from: 'gm' }); }
-    else if (this.host?.open) this.host.send({ t: 'eph', e });
+    if (this.role === 'gm') { if (onAir()) for (const c of this.conns) if (c.open && mayShow(c, e)) c.send({ t: 'eph', e, from: 'gm' }); }
+    else if (this.host?.open) this.host.send({ t: 'eph', e, scene: store.s?.sceneId });
   },
   playerCount() { return [...this.conns].filter((c) => c.open && c.playerId).length; },
-  /** GM: push the full state to everyone (after loading a save). */
+  /** GM: push the full state to everyone (after loading a save or moving to another scene). */
   syncAll() { for (const c of this.conns) if (c.open) sendState(c, { t: 'sync' }); },
   kick(pid) {
     for (const c of this.conns) if (c.playerId === pid) { c.send({ t: 'kicked' }); setTimeout(() => c.close(), 300); }
@@ -32,8 +37,9 @@ function setStatus(s) { net.status = s; net.onStatus?.(s); }
 
 /** State as one player may see it: hidden and out-of-sight tokens (with their target lines) and hidden props stripped. */
 function publicState(pid) {
-  const s = JSON.parse(JSON.stringify(store.s));
-  for (const id of Object.keys(s.tokens)) if (!tokenVisible(store.s, pid, s.tokens[id])) applyOp(s, 'removeToken', { id });
+  const s = JSON.parse(JSON.stringify(store.live));
+  delete s.sceneName; delete s.start; delete s.party; // the GM's own notes
+  for (const id of Object.keys(s.tokens)) if (!tokenVisible(store.live, pid, s.tokens[id])) applyOp(s, 'removeToken', { id });
   for (const id of Object.keys(s.props)) if (s.props[id].hidden) delete s.props[id];
   return normalize(s); // drops the images of hidden props
 }
@@ -49,7 +55,8 @@ function sendState(conn, msg) {
 function mayShow(c, e) {
   if (e.k !== 'drag') return true;
   if (!c.known?.has(e.id)) return false;
-  return !visionOn(store.s) || store.s.tokens[e.id]?.owner === c.playerId || eyes(store.s, c.playerId).some((p) => canSee(store.s, p, e));
+  const s = store.live;
+  return !visionOn(s) || s.tokens[e.id]?.owner === c.playerId || eyes(s, c.playerId).some((p) => canSee(s, p, e));
 }
 
 const TOKEN_OPS = ['addToken', 'updateToken', 'removeToken'];
@@ -59,7 +66,7 @@ const SIGHT_OPS = [...TOKEN_OPS, 'setMap', 'setGrid', 'editWalls', 'setSettings'
  * Runs after the op was applied. A unit coming into view is sent whole, one going out of view is removed.
  */
 function forPlayer(c, op, d) {
-  const s = store.s, out = [], known = c.known, id = d.id ?? d.token?.id;
+  const s = store.live, out = [], known = c.known, id = d.id ?? d.token?.id;
   const sees = new Map(), from = visionOn(s) ? eyes(s, c.playerId) : null;
   const see = (t) => { if (!sees.has(t.id)) sees.set(t.id, tokenVisible(s, c.playerId, t, from)); return sees.get(t.id); };
   if (op === 'removeToken') { if (known.delete(id)) out.push([op, d]); }
@@ -84,7 +91,7 @@ function forPlayers(op, d) {
   if (op === 'addAsset') return []; // sent along with the first visible prop that uses it
   if (op === 'addProp') return d.prop.hidden ? [] : [[op, d]];
   if (op === 'updateProp') {
-    const p = store.s.props[d.id];
+    const p = store.live.props[d.id];
     if (!p) return [[op, d]];
     if (d.patch.hidden === true) return [['removeProp', { id: d.id }]];
     if (d.patch.hidden === false) return [['addProp', { prop: p }]];
@@ -101,7 +108,7 @@ function broadcast(op, d, by) {
       if (o === 'addProp' && !c.assets.has(dd.prop.asset)) {
         const id = dd.prop.asset;
         c.assets.add(id);
-        c.send({ t: 'patch', op: 'addAsset', d: { id, asset: store.s.assets[id] }, by });
+        c.send({ t: 'patch', op: 'addAsset', d: { id, asset: store.live.assets[id] }, by });
       }
       c.send({ t: 'patch', op: o, d: dd, by: own ? 'gm' : by });
     }
@@ -155,14 +162,16 @@ function gmClosed(conn) {
   }
 }
 
-function freeCell() {
-  const m = store.s.map, g = m.grid;
-  return freeCellNear(store.s, Math.floor((m.imgW / 2 - g.originX) / g.cellW), Math.floor((m.imgH / 2 - g.originY) / g.cellH));
+/** Change the scene the players are in, whatever the GM is looking at. */
+function applyLive(op, d, by) {
+  applyOp(store.live, op, d);
+  broadcast(op, d, by);
+  store.emit(op, d, store.live);
 }
 
 /** Players can't move a unit through walls, whatever their browser says. */
 function walkable(op, d) {
-  const s = store.s;
+  const s = store.live;
   if (op !== 'updateToken' || !('col' in d.patch || 'row' in d.patch) || !collides(s)) return true;
   const t = s.tokens[d.id];
   return !!route(s, t, d.patch.col ?? t.col, d.patch.row ?? t.row);
@@ -170,20 +179,21 @@ function walkable(op, d) {
 
 function gmReceive(conn, msg) {
   if (!store.s) return;
+  const s = store.live, stale = msg.scene && msg.scene !== s.sceneId; // sent just before they were moved to another scene
   switch (msg.t) {
     case 'hello': {
       const { playerId: pid, name, color, image } = msg;
       if (!pid) return;
       for (const c of net.conns) if (c !== conn && c.playerId === pid) { c.playerId = null; c.close(); }
       conn.playerId = pid;
-      const p = store.s.players[pid];
-      let tok = p && store.s.tokens[p.tokenId];
+      const p = s.players[pid];
+      let tok = p && s.tokens[p.tokenId];
       if (!tok) {
         tok = {
-          id: uid(), name: name || 'Player', ...freeCell(), size: 1, color: color || '#00e5ff', icon: null,
+          id: uid(), name: name || 'Player', ...arrival(s), size: 1, color: color || '#00e5ff', icon: null,
           image: image || null, kind: 'pc', owner: pid, controllers: [], hp: null, status: [], hidden: false,
         };
-        store.act('addToken', { token: tok }, { undo: false });
+        applyLive('addToken', { token: tok }, 'gm');
       }
       store.act('setPlayer', { id: pid, player: { name: name || p?.name || 'Player', color: color || p?.color, tokenId: tok.id, online: true } }, { undo: false });
       net.conns.add(conn);
@@ -192,17 +202,14 @@ function gmReceive(conn, msg) {
     }
     case 'intent': {
       const pid = conn.playerId;
-      if (pid && allowed(store.s, pid, msg.op, msg.d) && walkable(msg.op, msg.d)) {
-        applyOp(store.s, msg.op, msg.d);
-        broadcast(msg.op, msg.d, pid);
-        store.emit(msg.op, msg.d);
-      } else if (pid) sendState(conn, { t: 'sync' });
+      if (pid && !stale && allowed(s, pid, msg.op, msg.d) && walkable(msg.op, msg.d)) applyLive(msg.op, msg.d, pid);
+      else if (pid) sendState(conn, { t: 'sync' });
       break;
     }
     case 'eph': {
-      if (!conn.playerId) return;
+      if (!conn.playerId || stale) return;
       for (const c of net.conns) if (c !== conn && c.open && mayShow(c, msg.e)) c.send({ t: 'eph', e: msg.e, from: conn.playerId });
-      net.onEph?.(msg.e, conn.playerId);
+      if (onAir()) net.onEph?.(msg.e, conn.playerId);
       break;
     }
   }
@@ -229,7 +236,7 @@ export function joinGame(roomId, hello) {
           store.me = msg.you; store.set(msg.state); setStatus('connected');
           gotWelcome = true; net.onWelcome?.();
           break;
-        case 'sync': store.s = normalize(msg.state); store.emit('reset'); break;
+        case 'sync': if (store.sync(msg.state)) net.onScene?.(); break;
         case 'patch': if (store.s && msg.by !== store.me) store.remote(msg.op, msg.d); break;
         case 'eph': net.onEph?.(msg.e, msg.from); break;
         case 'kicked': net.kicked = true; net.onKicked?.(); break;

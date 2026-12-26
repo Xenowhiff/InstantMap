@@ -44,6 +44,14 @@ Where the app stands, what is planned, and how we work on it. Update this file w
   - **Find walls** runs after a new map is aligned, or from the Walls tool. It looks for the color that forms long, thin bands and shows the result for the GM to add or skip. The GM can click the walls on the map to pick the color, or load a separate picture of only the walls.
   - **Universal VTT files** (`.dd2vtt`, `.uvtt`, `.df2vtt`) import with their own grid, walls and doors, so nothing has to be detected. Openings marked not closed become windows. Lights are ignored.
   - Stored as `walls` (`{ id: { x1, y1, x2, y2, kind, open } }`, in map pixels), changed only by the `editWalls` op. In save files too. A new map clears them.
+- **Scenes:** one game can hold several maps. The GM prepares them out of sight and moves everyone between them, from menu > Scenes.
+  - Adding a map, or a save file, makes a new scene that only the GM sees. While the GM works on it, players carry on in theirs. An amber bar at the top shows which scene the GM is looking at when it isn't the players' one.
+  - "Bring players" moves every player and their units, with HP and status. Allies that a player controls go along too, and any other unit can with a tick in its right-click menu. Everything else (enemies, props, walls, drawings, areas, target lines) stays in its scene.
+  - Players arrive at the scene's arrival spot, or in the middle of the map, on the same side of any walls. In a scene they have been in before, they stand where they left off, unless the GM has set a new arrival spot since.
+  - Players are never sent the other scenes, scene names or arrival spots. The map picture is sent when they are moved, so a big map takes them a moment to load.
+  - Players, their link, and settings such as line of sight are shared by all scenes. Undo is per scene, and starts over when players are moved.
+  - "Replace map" on the Map tab (was "New map") swaps the map of the current scene. Opening a save file during a game asks whether to add it as a scene or replace the game. Starting a new game over one with several scenes asks first.
+  - Stored: a scene is a full state object. In a save file the live scene is on top, as in older saves, and the others are in `scenes`. In the browser, `autosave` is the live scene and each other scene has its own key, `scene:<id>`. Older saves and autosaves open as a game with one scene.
 
 Wall self-test on 25 December 2026, on 12 drawn floor plans with solid walls: 99% of wall length found, 98% of the result real. On Jake's painted maps it is much weaker: judged by eye, about half the walls on the two facility maps (Helix, precinct) with some false ones, and nothing usable on the sewer and city maps.
 
@@ -53,6 +61,8 @@ Grid self-test on 25 December 2026: 58 of 60 synthetic gridded maps aligned (97%
 
 - The permanent link lives in the host's browser. Another browser or computer, or clearing site data, gives a new link. There is no way yet to move or replace a link.
 - The prop library also belongs to one browser and address. Save files carry the props on the map, and "Add to library" in a prop's menu brings them into another browser's library.
+- All players are always in the same scene. The party can't be split between maps.
+- An app version from before scenes opens a newer save file, but only shows the scene the players were in.
 - Line of sight hides units, but the map picture, props and wall positions are still in every player's browser, only covered up. A player who digs through the page could find them.
 - Players don't keep a memory of places they have explored: out of sight is dimmed or black again.
 - Big units need only a gap their middle fits through.
@@ -82,7 +92,6 @@ Left out of the first version in PLAN.md:
 - Turn order / initiative
 - Dice roller, character sheets and abilities
 - Fog of war that remembers explored places
-- Multiple scenes
 - Ruler tool (measuring between two spots rather than units), keyboard shortcuts for tools
 - Chat, sound, hex grids
 - AI map generation
@@ -121,11 +130,12 @@ Plain JavaScript modules and a canvas. No build step and no packages to install.
 | Path | What it does |
 |---|---|
 | `index.html`, `js/main.js` | Start-up. A link with `#r=<room>` opens player mode, anything else is the GM. |
-| `js/state.js` | Game state, every operation that changes it, permissions, undo |
+| `js/state.js` | Game state (one object per scene; `store.s` is on screen, `store.live` is where the players are), every operation that changes it, permissions, undo |
 | `js/net.js` | Connections. The GM's browser is the host and has the final say. Hidden tokens are never sent to players. |
 | `js/view.js` | Drawing the map, camera |
 | `js/tools.js` | Mouse and touch input, tools |
 | `js/ui.js`, `js/icons.js`, `css/style.css` | Screens, toolbar, drawer, menus, look |
+| `js/scenes.js` | Moving players between scenes, adding scenes, Scenes tab, the bar for a scene being prepared |
 | `js/props.js` | Prop library, image import and clean-up, Props tab, prop menu |
 | `js/walls/geom.js` | Movement around walls, line of sight. Used by the GM and players. |
 | `js/walls/ui.js`, `js/walls/draw.js` | Walls tool, Map tab section, Find walls panel; drawing walls and the dark areas |
