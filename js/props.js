@@ -146,7 +146,7 @@ export async function importProps(files) {
 }
 
 /** All files in a drop, looking inside dropped folders. */
-async function droppedFiles(dt) {
+export async function droppedFiles(dt) {
   const entries = [...dt.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean), plain = [...dt.files]; // read both before any await
   if (!entries.some((e) => e.isDirectory)) return plain;
   const out = [];
@@ -190,8 +190,8 @@ export function placeProp(item, w) {
 export async function placePropId(id, w) { const item = (await library()).get(id); if (item) placeProp(item, w); }
 
 /** Import files dropped on the map and place them side by side. */
-export async function dropProps(dt, w) {
-  const items = await importProps(await droppedFiles(dt));
+export async function dropProps(files, w) {
+  const items = await importProps(files);
   let x = w.x;
   for (const item of items) {
     const iw = item.cells * cellSize(store.s.map.grid) * Math.min(1, item.w / item.h);

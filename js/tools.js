@@ -2,7 +2,7 @@
 import { view, pointInShape, tokenRadius, pointInProp, propCorners, propTurnHandle, TURN_GAP } from './view.js';
 import { store, tokenCenter, cellSize } from './state.js';
 import { net } from './net.js';
-import { uid, throttle, clone } from './util.js';
+import { uid, throttle, clone, toast } from './util.js';
 import { duplicateProp, rememberSize } from './props.js';
 
 export const tools = {
@@ -21,9 +21,22 @@ export const canEdit = (o) => store.me === 'gm' || o.owner === store.me;
 export function setTool(t) {
   tools.tool = t;
   view.local.selected = null;
+  view.local.aim = null;
   tools.hooks.onTool?.(t);
   view.cv.style.cursor = t === 'move' ? 'default' : 'crosshair';
   view.dirty = true;
+}
+
+/** Point the aim at a spot, locking on to the unit under it. */
+function aimAt(w) {
+  const aim = view.local.aim, t = hitToken(w);
+  Object.assign(aim, { x: w.x, y: w.y, to: t && t.id !== aim.from ? t.id : null });
+  view.dirty = true;
+}
+function commitAim() {
+  const { from, to } = view.local.aim;
+  store.act('setTarget', { from, to });
+  setTool('move');
 }
 
 export function hitToken(w) {
@@ -172,6 +185,9 @@ function eraseAt(w) {
   for (const st of Object.values(store.s.strokes)) {
     if (canEdit(st) && strokeHit(st, w, tol + st.width / 2)) store.act('removeStroke', { id: st.id });
   }
+  for (const l of view.targetLines()) {
+    if (canMove(store.s.tokens[l.from]) && strokeHit({ points: [l.x0, l.y0, l.x1, l.y1] }, w, tol)) store.act('removeTarget', { from: l.from });
+  }
   const sh = hitShape(w);
   if (sh && canEdit(sh)) store.act('removeShape', { id: sh.id });
 }
@@ -191,6 +207,7 @@ function abort() {
   if (op.k === 'token') { view.local.drag = null; sendDrag.cancel(); net.eph({ k: 'dragEnd', id: op.id }); }
   if (op.k === 'draw') { view.local.stroke = null; sendLive.cancel(); net.eph({ k: 'liveEnd', id: op.id }); }
   if (op.k === 'aoe') view.local.aoe = null;
+  if (op.k === 'target') view.local.aim = null;
   if (op.k === 'shape') view.local.shapeMove = null;
   if (op.k === 'prop') { view.local.prop = null; sendDrag.cancel(); net.eph({ k: 'propEnd', id: op.id }); }
   if (op.k === 'box') view.local.box = null;
@@ -274,6 +291,15 @@ function down(e) {
       view.dirty = true;
       return;
     }
+    case 'target': { // drag from unit to unit, or click one and then the other
+      const t = hitToken(w), aim = view.local.aim;
+      if (aim && t && t.id !== aim.from) { op = { k: 'target', sx, sy }; aimAt(w); return; }
+      if (aim && t) { op = { k: 'target', sx, sy, again: true }; return; }
+      if (t && canMove(t)) { view.local.aim = { from: t.id }; op = { k: 'target', sx, sy }; aimAt(w); return; }
+      if (t) toast('You can only target from a unit you control');
+      op = panOp(sx, sy);
+      return;
+    }
     case 'ping': op = { k: 'ping', x: w.x, y: w.y, sx, sy, t0: performance.now(), id: uid() }; return;
     case 'erase': op = { k: 'erase', sx, sy }; eraseAt(w); return;
   }
@@ -322,6 +348,7 @@ function move(e) {
       break;
     }
     case 'aoe': view.local.aoe = makeAoe(op, w); view.dirty = true; break;
+    case 'target': if (op.moved && view.local.aim) aimAt(w); break;
     case 'ping':
       if (op.moved || performance.now() - op.t0 > 250) {
         op.laser = true;
@@ -345,7 +372,7 @@ function up(e) {
   const w = view.toWorld(sx, sy);
   switch (o.k) {
     case 'pan':
-      if (!o.moved) { view.local.selected = o.clickToken && store.isGM ? { kind: 'token', id: o.clickToken } : null; view.dirty = true; }
+      if (!o.moved) { view.local.aim = null; view.local.selected = o.clickToken && store.isGM ? { kind: 'token', id: o.clickToken } : null; view.dirty = true; }
       break;
     case 'token': {
       const d = view.local.drag, t = store.s.tokens[o.id], g = store.s.map.grid;
@@ -395,6 +422,13 @@ function up(e) {
       view.local.selected = { kind: 'shape', id: sh.id };
       break;
     }
+    case 'target': {
+      const aim = view.local.aim;
+      if (!aim) break;
+      if (aim.to) commitAim();
+      else if (o.moved || o.again) { view.local.aim = null; view.dirty = true; } // let go over nothing, or clicked the same unit twice
+      break;
+    }
     case 'ping':
       if (!o.laser) { const p = { k: 'ping', x: r1(o.x), y: r1(o.y), color: myColor() }; onEph(p); net.eph(p); }
       break;
@@ -410,7 +444,8 @@ function resizeCursor(corner) {
 }
 
 function hover(sx, sy) {
-  if (view.mode !== 'game' || !store.s?.map || tools.tool !== 'move') return;
+  if (view.mode !== 'game' || !store.s?.map || !['move', 'target'].includes(tools.tool)) return;
+  if (tools.tool === 'target') { if (view.local.aim) aimAt(view.toWorld(sx, sy)); return; }
   const w = view.toWorld(sx, sy), how = store.isGM ? propHandle(w) : null;
   if (how != null) { view.cv.style.cursor = how === 'turn' ? 'alias' : resizeCursor(how); return; }
   const t = hitToken(w);
@@ -423,7 +458,7 @@ function key(e) {
     e.preventDefault(); store.undoLast(); view.dirty = true; return;
   }
   if (view.mode === 'align') { tools.hooks.alignKey?.(e); return; }
-  if (e.key === 'Escape') { view.local.selected = null; tools.hooks.closeMenus?.(); view.dirty = true; }
+  if (e.key === 'Escape') { view.local.selected = null; view.local.aim = null; tools.hooks.closeMenus?.(); view.dirty = true; }
   if (e.key === 'Delete' || e.key === 'Backspace') {
     const sel = view.local.selected;
     if (sel?.kind === 'shape') store.act('removeShape', { id: sel.id });

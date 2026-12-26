@@ -25,12 +25,24 @@ Where the app stands, what is planned, and how we work on it. Update this file w
 - A host who opens their own invite link gets the GM screen.
 - Players whose connection drops without warning now reconnect by themselves, after about 20 seconds.
 - The downloaded copy is optional. Its invite links send players to the website.
+- **Targeting lines:** with the Target tool, drag from one unit to another (or click one, then the other). An arrow in the first unit's color shows the distance, everyone sees it, and it follows both units as they move.
+  - Each unit has one target at a time. Targeting again replaces it. Remove a line with Erase, the token menu, or menu > Game > Clear targets.
+  - Distance is counted in squares from the nearest edges of the two units, and a diagonal counts as one square, the same as moving. Neighbours are 1 square apart.
+  - Players can only target from units they control. Lines to or from hidden units are never sent to players.
+  - Stored as `targets` (`{ fromTokenId: toTokenId }`) in the game state, so lines are in save files too.
+- **Props:** the GM can put art on the map (furniture, cars, crates) from menu > Props. Only the GM can add or change props; players see them.
+  - Import: drop any number of images, or a folder, on the Props tab. Images are shrunk to 1024 px on the longest side, empty edges are trimmed, and a plain or fake-checkerboard background is made transparent ("Remove plain backgrounds" turns that off). With the Props tab open, images dropped on the map become props instead of tokens.
+  - A size in the file name ("table 3x2") sets how many squares long the prop is. Otherwise it starts at 2 squares, or at the size last given to it on a map.
+  - On the map: drag to move (Shift snaps to half squares), corners resize in proportion, the round handle turns. Right-click to set an exact size, layer, lock, hide, duplicate or delete. Locked props let you drag the map through them. Hidden props and their images are never sent to players.
+  - Props are drawn above the map and below the grid lines, drawings, areas and tokens. They sit at a spot on the map image, not in squares, so re-aligning the grid leaves them in place. A new map clears them.
+  - The library is in the GM's browser (IndexedDB, keys `prop:<id>`). Game state has `props` (position, size, angle, layer `z`) and `assets` (each image once, however many copies). Both are in save files, and each player is sent an image only once.
 
 Grid self-test on 25 December 2026: 58 of 60 synthetic gridded maps aligned (97%), no false grids on 20 gridless ones. The spec's goal is 95%.
 
 ### Known limits
 
 - The permanent link lives in the host's browser. Another browser or computer, or clearing site data, gives a new link. There is no way yet to move or replace a link.
+- The prop library also belongs to one browser and address. Save files carry the props on the map, and "Add to library" in a prop's menu brings them into another browser's library.
 - The GM's browser tab must stay open, and the launcher window too when running a downloaded copy.
 - A player with an older cached page can meet a GM on a newer one for about 10 minutes after a push, so don't push just before or during a game.
 - Players connect directly to the GM's browser. There is no relay (TURN) server, so some strict work or school networks can't connect.
@@ -55,7 +67,7 @@ Left out of the first version in PLAN.md:
 - Dice roller, character sheets and abilities
 - Line of sight and fog of war
 - Multiple scenes
-- Ruler tool, keyboard shortcuts for tools
+- Ruler tool (measuring between two spots rather than units), keyboard shortcuts for tools
 - Chat, sound, hex grids
 - AI map generation
 
@@ -98,7 +110,8 @@ Plain JavaScript modules and a canvas. No build step and no packages to install.
 | `js/view.js` | Drawing the map, camera |
 | `js/tools.js` | Mouse and touch input, tools |
 | `js/ui.js`, `js/icons.js`, `css/style.css` | Screens, toolbar, drawer, menus, look |
-| `js/persist.js` | Save files and autosave |
+| `js/props.js` | Prop library, image import and clean-up, Props tab, prop menu |
+| `js/persist.js` | Save files, autosave and the stored prop library |
 | `js/grid/` | Grid detection (runs in a worker) and the alignment screen |
 | `js/selftest.js` | Grid detection self-test |
 | `launcher/start.ps1` | Local web server, opens the browser |

@@ -36,9 +36,13 @@ What changed in each version is on the [Releases page](https://github.com/Xenowh
 | Zoom | mouse wheel or pinch |
 | Move token | drag it with the Move tool |
 | Token menu (HP, status, size, hide) | right-click or long-press a token |
-| Duplicate | Alt-drag a token, or use the token menu |
+| Show the distance between two units | pick the Target tool, then drag from one to the other |
+| Add props (furniture, cars, crates) | menu > Props, drop images in, then drag them onto the map |
+| Move, resize or turn a prop | drag it, drag a corner, or drag the round handle |
+| Prop menu (size, layer, lock, hide) | right-click or long-press a prop |
+| Duplicate | Alt-drag a token or prop, or use its menu |
 | Undo | Ctrl+Z or the toolbar button |
-| Delete | select a token or area, press Delete |
+| Delete | select a token, prop or area, press Delete |
 
 ## For developers
 

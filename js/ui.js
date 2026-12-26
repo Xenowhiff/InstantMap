@@ -6,7 +6,7 @@ import { view } from './view.js';
 import { tools, setTool, nextName, duplicateToken, myColor } from './tools.js';
 import { net } from './net.js';
 import { isSaveFile } from './persist.js';
-import { propsTab, propMenu, placePropId, dropProps } from './props.js';
+import { propsTab, propMenu, placePropId, dropProps, droppedFiles } from './props.js';
 
 export const KINDS = { enemy: ['Enemy', '#ff3b5c'], npc: ['NPC', '#ffc233'], ally: ['Ally', '#3ddc84'], neutral: ['Neutral', '#9aa3b5'] };
 export const PLAYER_COLORS = ['#00e5ff', '#ff2bd6', '#ffd400', '#3ddc84', '#ff7a1a', '#a66bff', '#ff3b5c', '#f2f4f8'];
@@ -137,8 +137,9 @@ function buildToolbar() {
     b('move', UI.move, 'Move tokens / pan the map'),
     b('draw', UI.draw, 'Draw'),
     b('aoe', UI.aoe, 'Area of effect'),
+    b('target', UI.aim, 'Target: drag from one unit to another to show the distance'),
     b('ping', UI.ping, 'Ping (click) or laser pointer (hold and drag)'),
-    b('erase', UI.erase, 'Erase drawings and areas'),
+    b('erase', UI.erase, 'Erase drawings, areas and target lines'),
     h('span', { class: 'sep' }),
     h('button', { class: 'tool', title: 'Undo (Ctrl+Z)', onclick: () => { store.undoLast(); view.dirty = true; } }, svg(UI.undo, 22)));
 }
@@ -146,7 +147,7 @@ function buildToolbar() {
 function onTool(t) {
   if (!hud) return;
   for (const el of hud.toolbar.querySelectorAll('[data-tool]')) el.classList.toggle('on', el.dataset.tool === t);
-  if (t === 'draw' || t === 'aoe') showPop(t); else hud.pop.classList.add('hidden');
+  if (t === 'draw' || t === 'aoe' || t === 'target') showPop(t); else hud.pop.classList.add('hidden');
 }
 function togglePop(t) { if (hud.pop.classList.contains('hidden')) showPop(t); else hud.pop.classList.add('hidden'); }
 function showPop(t) {
@@ -159,6 +160,8 @@ function showPop(t) {
       }, c ? '' : '★'))),
       h('div', { class: 'seg' }, [0, 1, 2].map((i) => h('button', { class: tools.drawWidth === i ? 'on' : '', title: ['Thin', 'Medium', 'Thick'][i], onclick: () => { tools.drawWidth = i; showPop('draw'); } },
         h('span', { class: 'wdot', style: { width: `${4 + i * 5}px`, height: `${4 + i * 5}px` } })))));
+  } else if (t === 'target') {
+    pop.replaceChildren(h('div', { class: 'pop-hint' }, 'Drag from one unit to another, or click one and then the other.'));
   } else {
     pop.replaceChildren(h('div', { class: 'seg' }, [['circle', 'Circle / sphere'], ['cone', 'Cone'], ['line', 'Line'], ['square', 'Square / cube']].map(([k, label]) =>
       h('button', { class: tools.aoe === k ? 'on' : '', title: label, onclick: () => { tools.aoe = k; showPop('aoe'); } }, svg(UI[k], 20), h('span', {}, label.split(' ')[0])))),
@@ -202,13 +205,15 @@ function renderDrawer() {
   const tabs = store.isGM
     ? [['tokens', 'Tokens', UI.token], ['props', 'Props', UI.prop], ['map', 'Map', UI.map], ['players', 'Players', UI.users], ['game', 'Game', UI.save]]
     : [['me', 'Me', UI.token]];
-  const body = { tokens: tokensTab, props: () => propsTab(() => { if (hud?.tab === 'props') renderDrawer(); }), map: mapTab, players: playersTab, game: gameTab, me: meTab }[hud.tab]();
+  const body = { tokens: tokensTab, props: () => propsTab(refreshProps), map: mapTab, players: playersTab, game: gameTab, me: meTab }[hud.tab]();
   hud.drawer.replaceChildren(
     h('div', { class: 'dr-head' },
       h('div', { class: 'tabs' }, tabs.map(([k, label, icon]) => h('button', { class: hud.tab === k ? 'on' : '', onclick: () => { hud.tab = k; renderDrawer(); } }, svg(icon, 16), label))),
       h('button', { class: 'icon-btn', title: 'Close', onclick: () => toggleDrawer(false) }, svg(UI.x, 18))),
     h('div', { class: 'dr-body' }, body));
 }
+
+const refreshProps = () => { if (hud?.tab === 'props') renderDrawer(); };
 
 let kind = 'enemy';
 function tokensTab() {
@@ -276,7 +281,11 @@ function onDrop(e, w) {
   const files = [...e.dataTransfer.files];
   if (!files.length) return;
   if (files.some((f) => /\.json$/i.test(f.name))) { if (store.isGM) hooks.loadFile?.(files.find((f) => /\.json$/i.test(f.name))); return; }
-  if (asProps && !/^instantmap-/i.test(files[0].name)) { dropProps(e.dataTransfer, w); return; }
+  if (asProps) {
+    const all = droppedFiles(e.dataTransfer); // must be read before anything async
+    isSaveFile(files[0]).then((save) => (save ? hooks.loadFile?.(files[0]) : all.then((f) => dropProps(f, w)).then(refreshProps)));
+    return;
+  }
   if (store.isGM) isSaveFile(files[0]).then((save) => (save ? hooks.loadFile?.(files[0]) : placeImages(files, w)));
   else if (files[0].type.startsWith('image/')) tokenImage(files[0]).then((image) => { const p = store.s.players[store.me]; if (p) store.act('updateToken', { id: p.tokenId, patch: { image } }); });
 }
@@ -326,7 +335,8 @@ function gameTab() {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: store.s.settings.showEnemyHp, onchange: (e) => { store.act('setSettings', { patch: { showEnemyHp: e.target.checked } }); view.dirty = true; } }), 'Players can see enemy HP bars'),
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn danger', onclick: () => store.act('clearStrokes', {}) }, svg(UI.erase, 16), 'Clear drawings'),
-      h('button', { class: 'btn danger', onclick: () => store.act('clearShapes', {}) }, svg(UI.aoe, 16), 'Clear areas')),
+      h('button', { class: 'btn danger', onclick: () => store.act('clearShapes', {}) }, svg(UI.aoe, 16), 'Clear areas'),
+      h('button', { class: 'btn danger', onclick: () => store.act('clearTargets', {}) }, svg(UI.aim, 16), 'Clear targets')),
     h('p', { class: 'hint' }, 'Undo (Ctrl+Z) brings cleared things back.'),
   ];
 }
@@ -416,6 +426,7 @@ function tokenMenu(t, sx, sy) {
         const cur = store.s.tokens[t.id]?.controllers || [];
         upd({ controllers: e.target.checked ? [...new Set([...cur, id])] : cur.filter((x) => x !== id) });
       } }), h('span', { class: 'kdot', style: { background: p.color } }), p.name))),
+    store.s.targets?.[t.id] && h('button', { class: 'btn small', onclick: () => { store.act('removeTarget', { from: t.id }); closeMenus(); } }, svg(UI.aim, 14), 'Clear target'),
     gm && h('div', { class: 'm-actions' },
       h('button', { class: 'btn small', onclick: () => { upd({ hidden: !store.s.tokens[t.id].hidden }); closeMenus(); } }, svg(UI.eyeOff, 14), t.hidden ? 'Reveal' : 'Hide'),
       h('button', { class: 'btn small', onclick: () => { duplicateToken(store.s.tokens[t.id], 1); closeMenus(); } }, 'Duplicate'),
