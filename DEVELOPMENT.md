@@ -25,6 +25,11 @@ Where the app stands, what is planned, and how we work on it. Update this file w
 - A host who opens their own invite link gets the GM screen.
 - Players whose connection drops without warning now reconnect by themselves, after about 20 seconds.
 - The downloaded copy is optional. Its invite links send players to the website.
+- **Targeting lines:** with the Target tool, drag from one unit to another (or click one, then the other). An arrow in the first unit's color shows the distance, everyone sees it, and it follows both units as they move.
+  - Each unit has one target at a time. Targeting again replaces it. Remove a line with Erase, the token menu, or menu > Game > Clear targets.
+  - Distance is counted in squares from the nearest edges of the two units, and a diagonal counts as one square, the same as moving. Neighbours are 1 square apart.
+  - Players can only target from units they control. Lines to or from hidden units are never sent to players.
+  - Stored as `targets` (`{ fromTokenId: toTokenId }`) in the game state, so lines are in save files too.
 
 Grid self-test on 25 December 2026: 58 of 60 synthetic gridded maps aligned (97%), no false grids on 20 gridless ones. The spec's goal is 95%.
 
@@ -55,7 +60,7 @@ Left out of the first version in PLAN.md:
 - Dice roller, character sheets and abilities
 - Line of sight and fog of war
 - Multiple scenes
-- Ruler tool, keyboard shortcuts for tools
+- Ruler tool (measuring between two spots rather than units), keyboard shortcuts for tools
 - Chat, sound, hex grids
 - AI map generation
 

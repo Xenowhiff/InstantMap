@@ -1,5 +1,5 @@
 // Peer-to-peer networking (PeerJS). The GM's browser is the host and the source of truth.
-import { store, applyOp, allowed, freeCellNear } from './state.js';
+import { store, applyOp, allowed, freeCellNear, targetsOf } from './state.js';
 import { uid } from './util.js';
 
 const PREFIX = 'instantmap-';
@@ -29,10 +29,10 @@ store.net = net;
 
 function setStatus(s) { net.status = s; net.onStatus?.(s); }
 
-/** State as players may see it: hidden tokens stripped. */
+/** State as players may see it: hidden tokens and their target lines stripped. */
 function publicState() {
   const s = JSON.parse(JSON.stringify(store.s));
-  for (const id of Object.keys(s.tokens)) if (s.tokens[id].hidden) delete s.tokens[id];
+  for (const id of Object.keys(s.tokens)) if (s.tokens[id].hidden) applyOp(s, 'removeToken', { id });
   return s;
 }
 
@@ -43,8 +43,15 @@ function forPlayers(op, d) {
     const t = store.s.tokens[d.id];
     if (!t) return [[op, d]];
     if (d.patch.hidden === true) return [['removeToken', { id: d.id }]];
-    if (d.patch.hidden === false) return [['addToken', { token: t }]];
+    if (d.patch.hidden === false) {
+      const seen = targetsOf(store.s, d.id).filter((ids) => ids.every((id) => !store.s.tokens[id]?.hidden));
+      return [['addToken', { token: t }], ...seen.map(([from, to]) => ['setTarget', { from, to }])];
+    }
     return t.hidden ? [] : [[op, d]];
+  }
+  if (op === 'setTarget' || op === 'removeTarget') {
+    if (store.s.tokens[d.from]?.hidden) return [];
+    if (store.s.tokens[d.to]?.hidden) return [['removeTarget', { from: d.from }]]; // players only see the old line go
   }
   return [[op, d]];
 }

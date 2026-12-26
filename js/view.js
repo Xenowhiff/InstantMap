@@ -1,5 +1,5 @@
 // Canvas renderer + camera. World coordinates are map-image pixels.
-import { store, tokenCenter, cellSize } from './state.js';
+import { store, tokenCenter, cellSize, cellDistance } from './state.js';
 import { iconPath, STATUS_EMOJI } from './icons.js';
 import { hexA } from './util.js';
 
@@ -50,7 +50,7 @@ export const view = {
   alignGrid: null,
   insetRight: 0, insetBottom: 0, // space covered by the align panel
   eph: { pings: [], lasers: new Map(), ghosts: new Map(), live: new Map() },
-  local: { drag: null, stroke: null, aoe: null, shapeMove: null, box: null, selected: null },
+  local: { drag: null, stroke: null, aoe: null, shapeMove: null, box: null, selected: null, aim: null },
 
   init(cv) {
     this.cv = cv;
@@ -122,7 +122,7 @@ export const view = {
     Object.assign(this, {
       ctx: cv.getContext('2d'), cam: { x: 0, y: 0, z }, dpr: 1, W: cv.width, H: cv.height,
       eph: { pings: [], lasers: new Map(), ghosts: new Map(), live: new Map() },
-      local: { drag: null, stroke: null, aoe: null, shapeMove: null, box: null, selected: null },
+      local: { drag: null, stroke: null, aoe: null, shapeMove: null, box: null, selected: null, aim: null },
     });
     try { this.draw(); } finally { Object.assign(this, keep); this.dirty = true; }
     return cv;
@@ -163,6 +163,9 @@ export const view = {
     }
     if (this.local.aoe) this.drawShape(c, this.local.aoe, g, true);
 
+    const lines = this.targetLines(now);
+    for (const l of lines) this.drawTargetLine(c, l);
+
     const toks = Object.values(s.tokens).sort((a, b) => (a.kind === 'pc') - (b.kind === 'pc'));
     const drag = this.local.drag;
     for (const t of toks) {
@@ -174,7 +177,52 @@ export const view = {
     }
     if (drag && s.tokens[drag.id]) this.drawDrag(c, s.tokens[drag.id], drag, g);
 
+    for (const l of lines) if (l.text) this.label(c, l.text, l.x0 + (l.x1 - l.x0) * 0.62, l.y0 + (l.y1 - l.y0) * 0.62, 'middle', l.color);
+
     this.drawPings(c, now);
+  },
+
+  /** Where a unit is on screen right now (it may be mid-drag), and the squares it would snap to. */
+  livePlace(t, now) {
+    const g = this.grid(), gh = this.eph.ghosts.get(t.id);
+    const p = this.local.drag?.id === t.id ? this.local.drag : gh && now - gh.t <= 2000 ? gh : null;
+    if (!p) return { ...tokenCenter(g, t), col: t.col, row: t.row, size: t.size };
+    return { x: p.x, y: p.y, size: t.size, col: Math.round((p.x - g.originX) / g.cellW - t.size / 2), row: Math.round((p.y - g.originY) / g.cellH - t.size / 2) };
+  },
+  /** Target lines from rim to rim, plus the one being aimed. */
+  targetLines(now = performance.now()) {
+    const s = store.s, g = this.grid(), aim = this.local.aim, out = [];
+    const add = (from, to, aiming) => {
+      const a = s.tokens[from], b = s.tokens[to];
+      if (!a || (!b && !aiming)) return;
+      const p = this.livePlace(a, now), q = b ? this.livePlace(b, now) : aim;
+      const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy) || 1, ra = tokenRadius(g, a), rb = b ? tokenRadius(g, b) : 0;
+      if (!b && len <= ra) return;
+      const k0 = Math.min(ra, len / 2) / len, k1 = 1 - Math.min(rb, len / 2) / len;
+      out.push({
+        from, x0: p.x + dx * k0, y0: p.y + dy * k0, x1: p.x + dx * k1, y1: p.y + dy * k1,
+        color: a.color || '#9aa3b5', aiming, text: b ? distLabel(cellDistance(p, q)) : '',
+      });
+    };
+    for (const [from, to] of Object.entries(s.targets || {})) if (aim?.from !== from) add(from, to, false);
+    if (aim) add(aim.from, aim.to, true);
+    return out;
+  },
+  drawTargetLine(c, l) {
+    const z = this.cam.z, len = Math.hypot(l.x1 - l.x0, l.y1 - l.y0);
+    if (len * z < 2) return;
+    const ux = (l.x1 - l.x0) / len, uy = (l.y1 - l.y0) / len, a = Math.min(12 / z, len);
+    const path = () => {
+      c.beginPath(); c.moveTo(l.x0, l.y0); c.lineTo(l.x1, l.y1);
+      c.moveTo(l.x1 - ux * a - uy * a * 0.6, l.y1 - uy * a + ux * a * 0.6); c.lineTo(l.x1, l.y1);
+      c.lineTo(l.x1 - ux * a + uy * a * 0.6, l.y1 - uy * a - ux * a * 0.6);
+    };
+    c.save();
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    if (l.aiming) c.setLineDash([8 / z, 7 / z]);
+    path(); c.lineWidth = 6 / z; c.strokeStyle = 'rgba(7,8,12,.7)'; c.stroke();
+    path(); c.lineWidth = 3 / z; c.strokeStyle = l.color; c.stroke();
+    c.restore();
   },
 
   drawGrid(c, g, mw, mh) {

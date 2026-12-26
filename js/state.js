@@ -2,7 +2,7 @@
 import { clone } from './util.js';
 
 export function newState(roomId) {
-  return { version: 1, roomId, map: null, tokens: {}, shapes: {}, strokes: {}, players: {}, settings: { showEnemyHp: false } };
+  return { version: 1, roomId, map: null, tokens: {}, shapes: {}, strokes: {}, targets: {}, players: {}, settings: { showEnemyHp: false } };
 }
 
 export function tokenCenter(g, t) {
@@ -10,6 +10,15 @@ export function tokenCenter(g, t) {
 }
 export const cellAt = (g, x, y) => ({ col: Math.floor((x - g.originX) / g.cellW), row: Math.floor((y - g.originY) / g.cellH) });
 export const cellSize = (g) => (g.cellW + g.cellH) / 2;
+
+/** Squares between two units, counted from their nearest squares. Diagonals count as 1, like movement. */
+export function cellDistance(a, b) {
+  const gap = (p, ps, q, qs) => Math.max(0, q - (p + ps - 1), p - (q + qs - 1));
+  return Math.max(gap(a.col, a.size, b.col, b.size), gap(a.row, a.size, b.row, b.size));
+}
+
+/** Target lines touching a unit, as [from, to] token ids. Older saves have no `targets`. */
+export const targetsOf = (s, id) => Object.entries(s.targets || {}).filter(([from, to]) => from === id || to === id);
 
 /** Nearest cell (spiral search) not covered by any token. */
 export function freeCellNear(s, col, row) {
@@ -27,7 +36,7 @@ export function freeCellNear(s, col, row) {
 export function applyOp(s, op, d) {
   switch (op) {
     case 'setMap': {
-      s.map = d.map; s.shapes = {}; s.strokes = {};
+      s.map = d.map; s.shapes = {}; s.strokes = {}; s.targets = {};
       let row = 0;
       for (const id of Object.keys(s.tokens)) {
         const t = s.tokens[id];
@@ -51,7 +60,14 @@ export function applyOp(s, op, d) {
     case 'setScale': s.map.scale = d.scale; break;
     case 'addToken': s.tokens[d.token.id] = d.token; break;
     case 'updateToken': if (s.tokens[d.id]) Object.assign(s.tokens[d.id], d.patch); break;
-    case 'removeToken': delete s.tokens[d.id]; break;
+    case 'removeToken':
+      for (const [from] of targetsOf(s, d.id)) delete s.targets[from];
+      delete s.tokens[d.id];
+      break;
+    // targets: { fromTokenId: toTokenId }, so each unit has at most one target
+    case 'setTarget': if (s.tokens[d.from] && s.tokens[d.to]) (s.targets ||= {})[d.from] = d.to; break;
+    case 'removeTarget': if (s.targets) delete s.targets[d.from]; break;
+    case 'clearTargets': s.targets = {}; break;
     case 'addShape': s.shapes[d.shape.id] = d.shape; break;
     case 'updateShape': if (s.shapes[d.id]) Object.assign(s.shapes[d.id], d.patch); break;
     case 'removeShape': delete s.shapes[d.id]; break;
@@ -78,6 +94,11 @@ export function allowed(s, who, op, d) {
       const keys = own ? ['col', 'row', 'name', 'color', 'image', 'status'] : ['col', 'row'];
       return Object.keys(d.patch).every((k) => keys.includes(k));
     }
+    case 'setTarget': case 'removeTarget': {
+      const mine = (t) => t && !t.hidden && (t.owner === who || (t.controllers || []).includes(who));
+      if (!mine(s.tokens[d.from])) return false;
+      return op === 'removeTarget' || (d.to !== d.from && !!s.tokens[d.to] && !s.tokens[d.to].hidden);
+    }
     case 'addShape': return d.shape?.owner === who;
     case 'addStroke': return d.stroke?.owner === who;
     case 'updateShape': return s.shapes[d.id]?.owner === who && Object.keys(d.patch).every((k) => k === 'x' || k === 'y');
@@ -96,8 +117,14 @@ function inverse(s, op, d) {
   const prev = (obj, patch) => Object.fromEntries(Object.keys(patch).map((k) => [k, clone(obj[k]) ?? null]));
   switch (op) {
     case 'addToken': return [['removeToken', { id: d.token.id }]];
-    case 'removeToken': return s.tokens[d.id] && [['addToken', { token: clone(s.tokens[d.id]) }]];
+    case 'removeToken': return s.tokens[d.id] && [['addToken', { token: clone(s.tokens[d.id]) }],
+      ...targetsOf(s, d.id).map(([from, to]) => ['setTarget', { from, to }])];
     case 'updateToken': return s.tokens[d.id] && [['updateToken', { id: d.id, patch: prev(s.tokens[d.id], d.patch) }]];
+    case 'setTarget': case 'removeTarget': {
+      const to = s.targets?.[d.from];
+      return to ? [['setTarget', { from: d.from, to }]] : op === 'setTarget' ? [['removeTarget', { from: d.from }]] : null;
+    }
+    case 'clearTargets': return Object.entries(s.targets || {}).map(([from, to]) => ['setTarget', { from, to }]);
     case 'addShape': return [['removeShape', { id: d.shape.id }]];
     case 'removeShape': return s.shapes[d.id] && [['addShape', { shape: clone(s.shapes[d.id]) }]];
     case 'updateShape': return s.shapes[d.id] && [['updateShape', { id: d.id, patch: prev(s.shapes[d.id], d.patch) }]];

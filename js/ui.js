@@ -131,8 +131,9 @@ function buildToolbar() {
     b('move', UI.move, 'Move tokens / pan the map'),
     b('draw', UI.draw, 'Draw'),
     b('aoe', UI.aoe, 'Area of effect'),
+    b('target', UI.aim, 'Target: drag from one unit to another to show the distance'),
     b('ping', UI.ping, 'Ping (click) or laser pointer (hold and drag)'),
-    b('erase', UI.erase, 'Erase drawings and areas'),
+    b('erase', UI.erase, 'Erase drawings, areas and target lines'),
     h('span', { class: 'sep' }),
     h('button', { class: 'tool', title: 'Undo (Ctrl+Z)', onclick: () => { store.undoLast(); view.dirty = true; } }, svg(UI.undo, 22)));
 }
@@ -140,7 +141,7 @@ function buildToolbar() {
 function onTool(t) {
   if (!hud) return;
   for (const el of hud.toolbar.querySelectorAll('[data-tool]')) el.classList.toggle('on', el.dataset.tool === t);
-  if (t === 'draw' || t === 'aoe') showPop(t); else hud.pop.classList.add('hidden');
+  if (t === 'draw' || t === 'aoe' || t === 'target') showPop(t); else hud.pop.classList.add('hidden');
 }
 function togglePop(t) { if (hud.pop.classList.contains('hidden')) showPop(t); else hud.pop.classList.add('hidden'); }
 function showPop(t) {
@@ -153,6 +154,8 @@ function showPop(t) {
       }, c ? '' : '★'))),
       h('div', { class: 'seg' }, [0, 1, 2].map((i) => h('button', { class: tools.drawWidth === i ? 'on' : '', title: ['Thin', 'Medium', 'Thick'][i], onclick: () => { tools.drawWidth = i; showPop('draw'); } },
         h('span', { class: 'wdot', style: { width: `${4 + i * 5}px`, height: `${4 + i * 5}px` } })))));
+  } else if (t === 'target') {
+    pop.replaceChildren(h('div', { class: 'pop-hint' }, 'Drag from one unit to another, or click one and then the other.'));
   } else {
     pop.replaceChildren(h('div', { class: 'seg' }, [['circle', 'Circle / sphere'], ['cone', 'Cone'], ['line', 'Line'], ['square', 'Square / cube']].map(([k, label]) =>
       h('button', { class: tools.aoe === k ? 'on' : '', title: label, onclick: () => { tools.aoe = k; showPop('aoe'); } }, svg(UI[k], 20), h('span', {}, label.split(' ')[0])))),
@@ -318,7 +321,8 @@ function gameTab() {
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: store.s.settings.showEnemyHp, onchange: (e) => { store.act('setSettings', { patch: { showEnemyHp: e.target.checked } }); view.dirty = true; } }), 'Players can see enemy HP bars'),
     h('div', { class: 'row wrap' },
       h('button', { class: 'btn danger', onclick: () => store.act('clearStrokes', {}) }, svg(UI.erase, 16), 'Clear drawings'),
-      h('button', { class: 'btn danger', onclick: () => store.act('clearShapes', {}) }, svg(UI.aoe, 16), 'Clear areas')),
+      h('button', { class: 'btn danger', onclick: () => store.act('clearShapes', {}) }, svg(UI.aoe, 16), 'Clear areas'),
+      h('button', { class: 'btn danger', onclick: () => store.act('clearTargets', {}) }, svg(UI.aim, 16), 'Clear targets')),
     h('p', { class: 'hint' }, 'Undo (Ctrl+Z) brings cleared things back.'),
   ];
 }
@@ -408,6 +412,7 @@ function tokenMenu(t, sx, sy) {
         const cur = store.s.tokens[t.id]?.controllers || [];
         upd({ controllers: e.target.checked ? [...new Set([...cur, id])] : cur.filter((x) => x !== id) });
       } }), h('span', { class: 'kdot', style: { background: p.color } }), p.name))),
+    store.s.targets?.[t.id] && h('button', { class: 'btn small', onclick: () => { store.act('removeTarget', { from: t.id }); closeMenus(); } }, svg(UI.aim, 14), 'Clear target'),
     gm && h('div', { class: 'm-actions' },
       h('button', { class: 'btn small', onclick: () => { upd({ hidden: !store.s.tokens[t.id].hidden }); closeMenus(); } }, svg(UI.eyeOff, 14), t.hidden ? 'Reveal' : 'Hide'),
       h('button', { class: 'btn small', onclick: () => { duplicateToken(store.s.tokens[t.id], 1); closeMenus(); } }, 'Duplicate'),
