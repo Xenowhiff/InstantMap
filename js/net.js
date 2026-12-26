@@ -21,6 +21,8 @@ export const net = {
   playerCount() { return [...this.conns].filter((c) => c.open && c.playerId).length; },
   /** GM: push the full state to everyone (after loading a save). */
   syncAll() { for (const c of this.conns) if (c.open) sendState(c, { t: 'sync' }); },
+  /** GM: ask players to reload into the version the GM just updated to. */
+  tellUpdate() { for (const c of this.conns) if (c.open) c.send({ t: 'update' }); },
   kick(pid) {
     for (const c of this.conns) if (c.playerId === pid) { c.send({ t: 'kicked' }); setTimeout(() => c.close(), 300); }
     store.act('removePlayer', { id: pid }, { undo: false });
@@ -232,6 +234,7 @@ export function joinGame(roomId, hello) {
         case 'sync': store.s = normalize(msg.state); store.emit('reset'); break;
         case 'patch': if (store.s && msg.by !== store.me) store.remote(msg.op, msg.d); break;
         case 'eph': net.onEph?.(msg.e, msg.from); break;
+        case 'update': net.onUpdate?.(); break;
         case 'kicked': net.kicked = true; net.onKicked?.(); break;
       }
     });

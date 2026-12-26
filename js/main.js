@@ -10,6 +10,7 @@ import { openFind, wallsFromVtt } from './walls/ui.js';
 import { isVtt, readVtt, VTT_ACCEPT } from './walls/uvtt.js';
 import { prepareImage, toast, uid, lsGet, lsSet, lsDel, pickFile, timeAgo, h } from './util.js';
 import { idbGet, saveFile, readSaveFile, startAutosave, isSaveFile } from './persist.js';
+import { updateApp, refreshPage, justUpdated } from './update.js';
 
 const params = new URLSearchParams(location.search);
 const room = new URLSearchParams(location.hash.slice(1)).get('r');
@@ -54,6 +55,11 @@ const gmHooks = {
   save: () => saveFile(store.s, view.snapshot()),
   load: () => pickFile('.png,.json,image/png,application/json', loadSave),
   loadFile: loadSave,
+  update: async () => {
+    ui.busy('Updating…');
+    try { const msg = await updateApp(); if (msg) { ui.busy(null); toast(msg); } }
+    catch (e) { ui.busy(null); console.error(e); toast(`Could not update: ${e.message}`, 6000); }
+  },
 };
 
 async function startGM() {
@@ -65,14 +71,16 @@ async function startGM() {
 }
 
 function showStart(saved) {
+  const resume = (updated) => { for (const p of Object.values(saved.state.players)) p.online = false; saved.state.roomId = store.s.roomId; store.set(saved.state); enterGame(updated); };
+  if (justUpdated() && saved?.state?.map) { resume(true); toast('InstantMap is up to date'); return; }
   ui.showStart({
     onFile: (f) => importMap(f),
     onLoadSave: loadSave,
-    resume: saved?.state?.map ? { when: timeAgo(saved.at), go: () => { for (const p of Object.values(saved.state.players)) p.online = false; saved.state.roomId = store.s.roomId; store.set(saved.state); enterGame(); } } : null,
+    resume: saved?.state?.map ? { when: timeAgo(saved.at), go: () => resume() } : null,
   });
 }
 
-function enterGame() {
+function enterGame(updated) {
   view.mode = 'game';
   view.setMap(store.s.map.image, true);
   ui.showGame(gmHooks);
@@ -81,7 +89,7 @@ function enterGame() {
     hosting = true;
     hostGame(store.s.roomId);
     startAutosave();
-    ui.copyInvite(true);
+    if (!updated) ui.copyInvite(true); // players already have the link
   }
 }
 
@@ -167,6 +175,7 @@ function startPlayer(roomId) {
     view.setMap(store.s.map?.image || null, true);
     ui.setStatus(net.status);
   };
+  net.onUpdate = refreshPage;
   net.onKicked = () => { lsDel(key); net.peer?.destroy(); ui.showMessage('The GM removed you from the game', null); };
 
   const go = (ident) => {

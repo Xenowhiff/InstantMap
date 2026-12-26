@@ -7,6 +7,7 @@ import { tools, setTool, nextName, duplicateToken, myColor } from './tools.js';
 import { net } from './net.js';
 import { isSaveFile } from './persist.js';
 import { initWalls, onWallTool, wallsPop, wallsSection, closeFind } from './walls/ui.js';
+import { VERSION } from './version.js';
 import { isVtt, VTT_ACCEPT } from './walls/uvtt.js';
 import { propsTab, propMenu, placePropId, dropProps, droppedFiles } from './props.js';
 
@@ -348,6 +349,8 @@ function gameTab() {
       h('button', { class: 'btn danger', onclick: () => store.act('clearShapes', {}) }, svg(UI.aoe, 16), 'Clear areas'),
       h('button', { class: 'btn danger', onclick: () => store.act('clearTargets', {}) }, svg(UI.aim, 16), 'Clear targets')),
     h('p', { class: 'hint' }, 'Undo (Ctrl+Z) brings cleared things back.'),
+    h('button', { class: 'btn', onclick: () => hooks.update() }, svg(UI.redo, 16), 'Update to latest version'),
+    h('p', { class: 'hint' }, `${VERSION ? `You have version ${VERSION}. ` : ''}InstantMap reloads for you and your players, then carries on where you left off.`),
   ];
 }
 

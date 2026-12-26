@@ -21,6 +21,11 @@ To carry on where you left off, open InstantMap again and click **Resume last en
 Your link and your last encounter are stored in your browser. Use the same browser each time: clearing its site data, or switching browser or computer, gives you a new link.
 For a backup of an encounter, use menu > Game > **Save to file**.
 
+## Getting the latest version
+
+The website updates itself. If a new version comes out while your game is open, use menu > Game > **Update to latest version**. It reloads InstantMap for you and your players and returns to your game.
+The same button updates a downloaded copy (version 0.3 and later).
+
 ## Run it from your own computer (optional)
 
 You don't need this to play. If you would rather host from a copy on your Windows 10 or 11 PC,

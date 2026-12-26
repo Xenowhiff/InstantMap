@@ -125,6 +125,6 @@ let started = false;
 export function startAutosave() {
   if (started) return;
   started = true;
-  const save = debounce(() => { if (store.s?.map) idbSet('autosave', { state: store.s, at: Date.now() }); }, 2000);
-  store.on(save);
+  store.on(debounce(saveNow, 2000));
 }
+export async function saveNow() { if (store.s?.map) await idbSet('autosave', { state: store.s, at: Date.now() }); }
